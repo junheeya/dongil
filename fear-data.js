@@ -27,8 +27,6 @@ window.FEAR_DATA = {
   ],
   quotes: [
     { name: "KOSPI",  value: "5,348.86", chg: 1.22 },
-    { name: "KOSDAQ", value: "732.20",   chg: 0.07 },
-    { name: "미국 10년물 금리", value: "5.064%", chg: -0.75 },
-    { name: "WTI 유가", value: "$87.44", chg: -1.27 }
+    { name: "KOSDAQ", value: "732.20",   chg: 0.07 }
   ]
 };
