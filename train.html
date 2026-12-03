@@ -89,7 +89,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
 <main class="wrap">
   <h1>돈길 <em>가상매매</em> 훈련장<span class="badge" id="sampleBadge" hidden>예시 데이터</span></h1>
   <p class="upd" id="upd"></p>
-  <p class="note">돈길 종목 중 하나를 골라 "이 가격에 사고, 이 가격에 판다"를 미리 적어보세요. 장이 끝나면 실제 고가·저가로 채점돼요. 돈은 한 푼도 안 들어가요.</p>
+  <p class="note">돈길 종목 중 하나를 골라 "이 가격에 사고, 이 가격에 판다"를 미리 적어보세요. 저녁 8시 넥스트레이드까지 끝나면 그날 실제 고가·저가로 채점돼요. 돈은 한 푼도 안 들어가요.</p>
   <div class="memo" style="margin-top:12px"><b>돈길 원칙</b> · 작은 돈을 잘 굴려야 큰돈도 잘 굴린다. 1,000만 원도 2배로 못 만들면 1억은 소용없어요. 수익은 끌고 가고, 손실은 짧게 자르기!</div>
 
   <div class="stats" id="stats"></div>
@@ -116,7 +116,9 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
         <li>하루 안에 목표가와 손절가에 둘 다 닿으면 어느 쪽이 먼저인지 몰라서 손절로 쳐요. 실전은 늘 보수적으로!</li>
         <li>다음 날 시초가가 손절가 아래(갭하락)거나 목표가 위(갭상승)면 시초가로 체결돼요.</li>
         <li>안 팔린 종목은 다음 날로 넘어가요. 목표가·손절가는 다음 거래일부터 바꿀 수 있고, "다음 날 시가에 정리"도 할 수 있어요.</li>
-        <li>주문은 그날 장 마감(15:30) 전까지만 넣을 수 있어요. 수수료·세금은 빼고 계산해요.</li>
+        <li>넥스트레이드(08:00~20:00) 기준으로 하루를 봐요. 주문은 그날 20:00 전까지 넣을 수 있고, 채점은 그날 08:00~20:00 전체 시가·고가·저가·종가로 해요. 전일 종가도 20:00 종가예요.</li>
+        <li>장 중에 이미 지나간 가격을 보고 주문하면 연습이 안 돼요. 계획은 가격이 오기 전에 세우는 게 원칙!</li>
+        <li>수수료·세금은 빼고 계산해요.</li>
       </ul>
     </details>
     <div class="mini"><button class="btn sm" id="resetBtn" type="button">기록 전부 지우고 처음부터</button></div>
@@ -187,7 +189,7 @@ const Engine = (() => {
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 
   const lastDateOf = (code) => { const cs = Engine.candlesOf(D, code); return cs.length ? cs[cs.length - 1].d : null; };
-  const canOrder = (day) => kstNow() < day.date + " 15:30" && day.picks.some((p) => !(D.stocks[p.code] && D.stocks[p.code].candles && D.stocks[p.code].candles[day.date]));
+  const canOrder = (day) => kstNow() < day.date + " 20:00" && day.picks.some((p) => !(D.stocks[p.code] && D.stocks[p.code].candles && D.stocks[p.code].candles[day.date]));
   const results = () => S.trades.map((t) => ({t, r: Engine.evaluate(t, Engine.candlesOf(D, t.code))}));
 
   function account(rs) {
@@ -317,7 +319,7 @@ const Engine = (() => {
           <div class="calc" id="calc"></div>
           <button class="btn main" type="submit">${md(day.date)} 주문 넣기</button>
           <div class="msg" id="msg" role="status" aria-live="polite"></div>
-        </form>` : `<div class="lock">${md(day.date)} 주문은 마감됐어요. 장 마감 후 채점 결과를 아래 매매일지에서 확인하세요. 다음 종목이 올라오면 다시 주문할 수 있어요.</div>`}
+        </form>` : `<div class="lock">${md(day.date)} 주문은 마감됐어요. 저녁 8시 이후 채점 결과를 아래 매매일지에서 확인하세요. 다음 종목이 올라오면 다시 주문할 수 있어요.</div>`}
         ${mine.length ? `<h3 style="margin-top:18px;font-size:18px">이 종목 내 기록</h3>${mine.map(row).join("")}` : ""}
       </div>
     </div>`;
@@ -352,7 +354,7 @@ const Engine = (() => {
       if (b * q > account(results()).cash) return say("가상 현금이 모자라요. 수량을 줄여보세요.", false);
       S.trades.push({id: Date.now().toString(36), code: p.code, date: day.date, buy: b, qty: q, target: tg, stop: st, memo, at: kstNow()});
       save(); render();
-      const m = $("msg"); if (m) { m.textContent = `${nm(p.code)} ${num(b)}원 ${q}주 주문을 넣었어요. 장 마감 후 채점돼요.`; m.className = "msg up"; }
+      const m = $("msg"); if (m) { m.textContent = `${nm(p.code)} ${num(b)}원 ${q}주 주문을 넣었어요. 저녁 8시 이후 채점돼요.`; m.className = "msg up"; }
     });
     upd();
   }
@@ -415,7 +417,7 @@ const Engine = (() => {
     renderJournal(rs);
   }
   $("sampleBadge").hidden = !D.sample;
-  $("upd").textContent = D.updated ? `${D.updated} 기준 · 아침에 종목, 장 마감 후 채점` : "";
+  $("upd").textContent = D.updated ? `${D.updated} 기준 · 아침에 종목, 저녁 8시 이후 채점` : "";
   $("resetBtn").addEventListener("click", () => { if (S.trades.length && !$("resetBtn").dataset.sure) { $("resetBtn").dataset.sure = 1; $("resetBtn").textContent = "정말 지울까요? 한 번 더 누르면 지워져요"; return; } S = {trades: []}; save(); $("resetBtn").textContent = "기록 전부 지우고 처음부터"; delete $("resetBtn").dataset.sure; render(); });
   render();
 }
