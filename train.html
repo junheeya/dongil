@@ -296,8 +296,11 @@ const Engine = (() => {
     const cs = Engine.candlesOf(D, p.code).filter((c) => c.d < day.date);
     const prev = cs.length ? cs[cs.length - 1].c : (p.prev || null);
     const mine = rs.filter(({t}) => t.code === p.code);
-    const lv = (p.levels || []).slice().sort((a, b) => a - b);
-    const sup = lv.filter((v) => prev && v < prev), res = lv.filter((v) => !prev || v >= prev);
+    const asc = (xs) => (xs || []).slice().sort((a, b) => a - b);
+    const lv = asc([...(p.levels || []), ...(p.supports || [])]);
+    // supports(차트 사진의 기준선)가 있으면 지지, levels(사다리)는 고비. 없으면 전일 종가로 자동 구분
+    const sup = p.supports ? asc(p.supports) : lv.filter((v) => prev && v < prev);
+    const res = p.supports ? asc(p.levels) : lv.filter((v) => !prev || v >= prev);
     $("pick").innerHTML = `<div class="pick">
       <div class="card">
         <div class="phead"><h3>${esc(nm(p.code))} <small class="note">${p.code}</small></h3><span class="px">${prev ? "전일 종가 " + won(prev) : ""}</span></div>
