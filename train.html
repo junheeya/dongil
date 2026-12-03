@@ -292,7 +292,7 @@ const Engine = (() => {
     $("tabs").innerHTML = day.picks.map((p) => `<button class="tab" role="tab" aria-selected="${p.code === cur}" data-code="${p.code}">${esc(nm(p.code))}</button>`).join("");
     const p = day.picks.find((x) => x.code === cur) || day.picks[0];
     const cs = Engine.candlesOf(D, p.code).filter((c) => c.d < day.date);
-    const prev = cs.length ? cs[cs.length - 1].c : null;
+    const prev = cs.length ? cs[cs.length - 1].c : (p.prev || null);
     const mine = rs.filter(({t}) => t.code === p.code);
     const lv = (p.levels || []).slice().sort((a, b) => a - b);
     const sup = lv.filter((v) => prev && v < prev), res = lv.filter((v) => !prev || v >= prev);
