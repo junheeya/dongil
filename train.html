@@ -118,6 +118,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
         <li>안 팔린 종목은 다음 날로 넘어가요. 목표가·손절가는 다음 거래일부터 바꿀 수 있고, "다음 날 시가에 정리"도 할 수 있어요.</li>
         <li>넥스트레이드(08:00~20:00) 기준으로 하루를 봐요. 주문은 그날 20:00 전까지 넣을 수 있고, 채점은 그날 08:00~20:00 전체 시가·고가·저가·종가로 해요. 전일 종가도 20:00 종가예요.</li>
         <li>장 중에 이미 지나간 가격을 보고 주문하면 연습이 안 돼요. 계획은 가격이 오기 전에 세우는 게 원칙!</li>
+        <li>장 중에 추가된 종목(예: "14:00 추가")은 그날 추가 시각 이후의 고가·저가로만 채점해요.</li>
         <li>수수료·세금은 빼고 계산해요.</li>
       </ul>
     </details>
@@ -190,7 +191,18 @@ const Engine = (() => {
 
   const lastDateOf = (code) => { const cs = Engine.candlesOf(D, code); return cs.length ? cs[cs.length - 1].d : null; };
   const canOrder = (day) => kstNow() < day.date + " 20:00" && day.picks.some((p) => !(D.stocks[p.code] && D.stocks[p.code].candles && D.stocks[p.code].candles[day.date]));
-  const results = () => S.trades.map((t) => ({t, r: Engine.evaluate(t, Engine.candlesOf(D, t.code))}));
+  // 오후에 추가한 종목: 그날 채점은 pick.after = [추가 시점 가격, 추가 이후 고가, 추가 이후 저가, 종가] 로 한다
+  const pickOf = (date, code) => ((D.days.find((d) => d.date === date) || {picks: []}).picks.find((p) => p.code === code));
+  const candlesFor = (t) => {
+    let cs = Engine.candlesOf(D, t.code);
+    const pk = pickOf(t.date, t.code);
+    if (pk && pk.after) {
+      const a = {d: t.date, o: pk.after[0], h: pk.after[1], l: pk.after[2], c: pk.after[3]};
+      cs = cs.some((c) => c.d === t.date) ? cs.map((c) => c.d === t.date ? a : c) : [...cs, a].sort((x, y) => x.d < y.d ? -1 : 1);
+    }
+    return cs;
+  };
+  const results = () => S.trades.map((t) => ({t, r: Engine.evaluate(t, candlesFor(t))}));
 
   function account(rs) {
     let cash = SEED, hold = 0;
@@ -291,7 +303,7 @@ const Engine = (() => {
     const open = canOrder(day);
     $("dayTitle").textContent = `${md(day.date)} 돈길 종목`;
     $("dayNote").textContent = day.note || "";
-    $("tabs").innerHTML = day.picks.map((p) => `<button class="tab" role="tab" aria-selected="${p.code === cur}" data-code="${p.code}">${esc(nm(p.code))}</button>`).join("");
+    $("tabs").innerHTML = day.picks.map((p) => `<button class="tab" role="tab" aria-selected="${p.code === cur}" data-code="${p.code}">${esc(nm(p.code))}${p.addedAt ? ` <small style="font-weight:700">${esc(p.addedAt)} 추가</small>` : ""}</button>`).join("");
     const p = day.picks.find((x) => x.code === cur) || day.picks[0];
     const cs = Engine.candlesOf(D, p.code).filter((c) => c.d < day.date);
     const prev = cs.length ? cs[cs.length - 1].c : (p.prev || null);
@@ -304,6 +316,7 @@ const Engine = (() => {
     $("pick").innerHTML = `<div class="pick">
       <div class="card">
         <div class="phead"><h3>${esc(nm(p.code))} <small class="note">${p.code}</small></h3><span class="px">${prev ? "전일 종가 " + won(prev) : ""}</span></div>
+        ${p.addedAt ? `<p class="note" style="color:var(--gold)">${esc(p.addedAt)}에 추가된 종목이에요. 그날 채점은 ${esc(p.addedAt)} 이후 가격으로만 해요.</p>` : ""}
         <div class="chips">${sup.slice().reverse().map((v) => `<span class="chip s">지지 ${num(v)}</span>`).join("")}${res.map((v) => `<span class="chip r">고비 ${num(v)}</span>`).join("")}</div>
         <div class="chart">${chart(p.code, lv, prev, mine)}</div>
         ${p.memo ? `<div class="memo">돈길 한마디 · ${esc(p.memo)}</div>` : ""}
