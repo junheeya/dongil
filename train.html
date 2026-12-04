@@ -161,7 +161,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
         <li>장 중에 이미 지나간 가격을 보고 주문하면 연습이 안 돼요. 계획은 가격이 오기 전에 세우는 게 원칙!</li>
         <li>장 중에 추가된 종목(예: "14:00 추가")은 그날 추가 시각 이후의 고가·저가로만 채점해요.</li>
         <li>시장가: "오늘 종가에 사기/팔기"는 그날 20:00 종가로, "내일 시가에 사기/팔기"는 다음 거래일 08:00 시초가로 체결돼요. 주문할 때는 전일 종가로 어림해서 현금을 묶어둬요.</li>
-        <li>잠정 체결: 장중에 돈길이 중간 가격을 올리면 그때까지의 고가·저가로 먼저 체결을 보여줘요("잠정 12:20"). 저녁 8시 이후 최종 가격이 들어오면 확정되고, 확정된 것만 성적에 들어가요.</li>
+        <li>30분봉 채점: 장중에는 토스 통합(KRX+넥스트레이드) 30분봉으로 봉마다 순서대로 채점해요. 주문을 넣은 시각 이후의 봉만 체결로 치고, 같은 봉에서 산 주식은 다음 봉부터 팔려요. 저녁 8시 이후 그날 봉이 다 들어오면 확정돼요.</li>
         <li>추가 매수: 오늘 계획에 "+ 추가 매수"로 매수 칸을 더할 수 있어요(최대 6칸). 지정가는 오늘 지금까지 저가보다 낮아야 하고(이미 지나간 가격은 체결로 안 쳐요), 추가로 산 수량은 매도 칸에 없으면 그대로 들고 가요.</li>
         <li>수수료·세금은 빼고 계산해요.</li>
       </ul>
@@ -196,60 +196,74 @@ const Engine = (() => {
     if (sells.length && sells.every((s) => s.qty)) return sells.map((s) => s.qty);   // 개수로 정한 매도: 그대로 (보유보다 많으면 팔 때 남은 만큼만)
     let left = q; return sells.map((s, i) => { const n = i === sells.length - 1 ? left : Math.floor(q * s.pct / 100); left -= n; return n; });
   };
-  // 하루를 시가 → 장중 → 종가 순서로 본다. 매수·매도 칸 type: limit(지정가, 기본) / close(그날 20:00 종가) / open(다음 거래일 시가)
-  function evaluate(t0, cs) {
+  // 30분봉 채점: days = [{d, bars:[{t:"HH:MM"(봉 시작), o,h,l,c}], whole}] — whole 은 30분봉이 없어 일봉 하나로 보는 날
+  // 매 봉마다 시가(갭) → 봉 안(매수 → 손절 → 매도) → 그날 마지막 봉 종가 순서. 같은 봉에서 산 주식은 그 봉에서 팔지 않음(보수적).
+  // 주문 시각 이전의 봉은 체결로 치지 않음(지나간 가격 금지).
+  function evaluate(t0, days) {
     const t = norm(t0), T = (x) => x.type || "limit";
-    const day0 = cs.find((c) => c.d === t.date);
+    const start = t.at && t.at.slice(0, 10) === t.date ? t.at.slice(11, 16) : "00:00";
+    const day0 = days.find((x) => x.d === t.date);
     if (!day0) return {state: "wait", t};
-    const after = cs.filter((c) => c.d >= t.date), next = after.find((c) => c.d > t.date);
-    const fills = [], exits = [];
-    let bought = 0, cost = 0, remain = 0, key = -1, legQ = null, legDone = [], lastC = day0;
-    const buy = (price, qty, d, i) => { fills.push({price, qty, d, i}); bought += qty; cost += price * qty; remain += qty; };
-    const sell = (price, n, d, why, leg) => { n = Math.min(n, remain); if (n > 0) { exits.push({price, qty: n, d, why, leg}); remain -= n; } };
-    for (const c of after) {
-      lastC = c;
-      const r = rulesAt(t, c.d);
-      if (r.k !== key) { key = r.k; legQ = null; legDone = r.sells.map(() => false); }
-      const hit = (i, price, why) => {
-        if (!legQ && remain > 0) legQ = r.sells.every((x) => x.qty) ? r.sells.map((x) => x.qty) : alloc(remain, r.sells);
-        if (legQ && !legDone[i]) { legDone[i] = true; sell(price, legQ[i], c.d, why, key === 0 ? i : null); }
-      };
-      // 시가
-      if (c.d > t.date) {
-        if (remain > 0) {
-          if (t.closeAfter && c.d > t.closeAfter) sell(c.o, remain, c.d, "다음 날 시가 정리");
-          else if (r.stop && c.o <= r.stop) sell(c.o, remain, c.d, "갭하락, 시가 손절");
-          else r.sells.forEach((x, i) => { if (T(x) === "open") hit(i, c.o, `${i + 1}차 시가 매도`); else if (T(x) === "limit" && c.o >= x.price) hit(i, c.o, `갭상승, ${i + 1}차 시가 매도`); });
+    const after = days.filter((x) => x.d >= t.date), nextDay = after.find((x) => x.d > t.date);
+    const fills = [], exits = [], filled = t.buys.map(() => false);
+    let bought = 0, cost = 0, remain = 0, key = -1, legLeft = null, last = null;
+    const buy = (price, qty, d, i, tm) => { fills.push({price, qty, d, i, t: tm}); bought += qty; cost += price * qty; remain += qty; filled[i] = true; };
+    const sell = (price, n, d, why, leg, tm) => { n = Math.min(n, remain); if (n > 0) { exits.push({price, qty: n, d, why, leg, t: tm}); remain -= n; } return n; };
+    for (const DY of after) {
+      const r = rulesAt(t, DY.d);
+      if (r.k !== key) { key = r.k; legLeft = null; }
+      for (let k = 0; k < DY.bars.length; k++) {
+        const b = DY.bars[k], lastBar = k === DY.bars.length - 1, day0w = DY.whole && DY.d === t.date;
+        const ok = (x) => DY.whole || DY.d > t.date || b.t >= (x.at || start);   // 이 봉이 주문 뒤인가
+        const hit = (i, price, why, cap) => {
+          if (!legLeft && remain > 0) legLeft = r.sells.every((x) => x.qty) ? r.sells.map((x) => x.qty) : alloc(remain, r.sells);
+          if (legLeft && legLeft[i] > 0) legLeft[i] -= sell(price, Math.min(legLeft[i], cap), DY.d, why, key === 0 ? i : null, b.t);
+        };
+        // 봉 시가: 갭 손절·갭 매도·시가 매도 (이 봉 전부터 들고 있던 주식만)
+        const held = remain;
+        if (held > 0 && b.o != null && !day0w) {
+          if (k === 0 && DY.d > t.date && t.closeAfter && DY.d > t.closeAfter) sell(b.o, remain, DY.d, "다음 날 시가 정리", null, b.t);
+          else if (r.stop && b.o <= r.stop && (DY.d > t.date || b.t >= start)) sell(b.o, remain, DY.d, "갭하락, 시가 손절", null, b.t);
+          else r.sells.forEach((x, i) => {
+            if (T(x) === "open" && k === 0 && DY.d > t.date) hit(i, b.o, `${i + 1}차 시가 매도`, held);
+            else if (T(x) === "limit" && ok(x) && b.o >= x.price) hit(i, b.o, `갭상승, ${i + 1}차 시가 매도`, held);
+          });
         }
-        if (c === next) t.buys.forEach((b, bi) => { if (T(b) === "open") buy(c.o, b.qty, c.d, bi); });
+        if (k === 0 && DY === nextDay) t.buys.forEach((x, bi) => { if (T(x) === "open" && !filled[bi]) buy(b.o, x.qty, DY.d, bi, b.t); });
+        const heldOpen = remain;
+        // 봉 안: 지정가 매수
+        if (DY.d === t.date) t.buys.forEach((x, bi) => { if (T(x) === "limit" && !filled[bi] && ok(x) && b.l <= x.price) buy(b.o == null ? x.price : Math.min(x.price, b.o), x.qty, DY.d, bi, b.t); });
+        // 봉 안: 손절 먼저, 아니면 지정가 매도
+        if (remain > 0) {
+          const avg = cost / bought;
+          if (r.stop && b.l <= r.stop && (!day0w || r.stop < avg)) sell(r.stop, remain, DY.d, "손절가 도달", null, b.t);
+          else r.sells.forEach((x, i) => {
+            if (T(x) !== "limit" || !ok(x)) return;
+            if (day0w) { if (b.o != null && b.o < x.price && b.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`, remain); }
+            else if (b.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`, heldOpen);
+          });
+        }
+        // 그날 마지막 봉: 종가 정리·종가 매도 → 종가 매수
+        if (lastBar && DY.final) {
+          if (remain > 0) {
+            if (t.closeAt && DY.d === t.closeAt) sell(b.c, remain, DY.d, "종가 정리", null, b.t);
+            else r.sells.forEach((x, i) => { if (T(x) === "close") hit(i, b.c, `${i + 1}차 종가 매도`, remain); });
+          }
+          if (DY.d === t.date) t.buys.forEach((x, bi) => { if (T(x) === "close" && !filled[bi]) buy(b.c, x.qty, DY.d, bi, b.t); });
+        }
+        last = {d: DY.d, c: b.c, t: b.t};
       }
-      // 장중
-      if (c.d === t.date) t.buys.forEach((b, bi) => { if (T(b) === "limit" && c.l <= b.price) buy(c.o == null ? b.price : Math.min(b.price, c.o), b.qty, c.d, bi); });   // 시가 모르는 잠정 봉은 주문가로
-      if (remain > 0) {
-        const avg = cost / bought;
-        if (c.d === t.date) {
-          if (r.stop && r.stop < avg && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
-          else r.sells.forEach((x, i) => { if (T(x) === "limit" && c.o != null && c.o < x.price && c.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`); });
-        } else if (r.stop && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
-        else r.sells.forEach((x, i) => { if (T(x) === "limit" && c.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`); });
-      }
-      // 종가
-      if (remain > 0) {
-        if (t.closeAt && c.d === t.closeAt) sell(c.c, remain, c.d, "종가 정리");
-        else r.sells.forEach((x, i) => { if (T(x) === "close") hit(i, c.c, `${i + 1}차 종가 매도`); });
-      }
-      if (c.d === t.date) t.buys.forEach((b, bi) => { if (T(b) === "close") buy(c.c, b.qty, c.d, bi); });
-      const pendingOpen = t.buys.some((b) => T(b) === "open") && !(next && c.d >= next.d);
+      const pendingOpen = t.buys.some((x, bi) => T(x) === "open" && !filled[bi]);
       if (remain === 0 && bought > 0 && !pendingOpen) break;
     }
-    const pendingBuy = t.buys.some((b) => T(b) === "open") && !next;
-    if (!fills.length) return pendingBuy ? {state: "wait", t} : {state: "miss", t, why: `저가 ${day0.l.toLocaleString("ko-KR")}원까지만 내려옴`};
+    const pendingBuy = t.buys.some((x, bi) => !filled[bi] && (T(x) === "open" ? !nextDay : !day0.final));   // 아직 체결 기회가 남은 매수 칸
+    if (!fills.length) return pendingBuy ? {state: "wait", t} : {state: "miss", t, why: `저가 ${Math.min(...day0.bars.map((b) => b.l)).toLocaleString("ko-KR")}원까지만 내려옴`};
     const avg = cost / bought, proceeds = exits.reduce((a, e) => a + e.price * e.qty, 0), soldQ = bought - remain;
-    const res = {t, fills, qty: bought, cost, avg, exits, remain, realized: proceeds - avg * soldQ, last: lastC.c, lastDate: lastC.d};
+    const res = {t, fills, qty: bought, cost, avg, exits, remain, realized: proceeds - avg * soldQ, last: last.c, lastDate: last.d};
     if (remain > 0 || pendingBuy) {
       const r = rulesAt(t, "9999");
-      const open = r.k === key ? r.sells.filter((x, i) => !legDone[i]) : r.sells;
-      return {...res, state: "hold", openSells: open, stop: r.stop, why: t.closeAt ? "오늘 종가 정리 예약" : t.closeAfter ? "다음 날 시가 정리 예약" : pendingBuy ? "내일 시가 매수 대기" : ""};
+      const open = r.k === key && legLeft ? r.sells.filter((x, i) => legLeft[i] > 0) : r.sells;
+      return {...res, state: "hold", openSells: open, stop: r.stop, why: t.closeAt ? "오늘 종가 정리 예약" : t.closeAfter ? "다음 날 시가 정리 예약" : pendingBuy ? "남은 매수 칸 대기" : ""};
     }
     const pl = proceeds - cost;
     return {...res, state: pl > 0 ? "win" : pl < 0 ? "loss" : "even", pl, exitDate: exits[exits.length - 1].d};
@@ -280,22 +294,29 @@ const Engine = (() => {
 
   const lastDateOf = (code) => { const cs = Engine.candlesOf(D, code); return cs.length ? cs[cs.length - 1].d : null; };
   const canOrder = (day) => kstNow() < day.date + " 20:00" && day.picks.some((p) => !(D.stocks[p.code] && D.stocks[p.code].candles && D.stocks[p.code].candles[day.date]));
-  // 장중에 추가한 종목: 그날 채점은 pick.after = [추가 시점 가격, 추가 이후 고가, 추가 이후 저가, 종가] 로 한다
   const pickOf = (date, code) => ((D.days.find((d) => d.date === date) || {picks: []}).picks.find((p) => p.code === code));
-  // 장중 잠정 가격: stocks[code].live = {d, at:"HH:MM", ohlc:[시가,고가,저가,현재가], after?:[...]} — 그날 확정 일봉이 들어오기 전까지만 씀
-  const liveOf = (code) => { const st = D.stocks[code], L = st && st.live; return L && L.d && !(st.candles && st.candles[L.d]) ? L : null; };
-  const withLive = (code, cs) => { const L = liveOf(code); return L ? [...cs, {d: L.d, o: L.ohlc[0], h: L.ohlc[1], l: L.ohlc[2], c: L.ohlc[3], live: L.at}] : cs; };
-  const candlesFor = (t) => {
-    let cs = withLive(t.code, Engine.candlesOf(D, t.code));
-    const pk = pickOf(t.date, t.code), L = liveOf(t.code);
-    if (pk && L && L.d === t.date && L.after) cs = cs.map((c) => c.live ? {...c, o: L.after[0], h: L.after[1], l: L.after[2], c: L.after[3]} : c);
-    else if (pk && pk.after) {
-      const a = {d: t.date, o: pk.after[0], h: pk.after[1], l: pk.after[2], c: pk.after[3]};
-      cs = cs.some((c) => c.d === t.date) ? cs.map((c) => c.d === t.date ? a : c) : [...cs, a].sort((x, y) => x.d < y.d ? -1 : 1);
-    }
-    return cs;
+  // 30분봉: stocks[code].bars = {"YYYY-MM-DD": [["HH:MM"(봉 시작), 시가, 고가, 저가, 종가], ...]} — 토스 통합(KRX+넥스트레이드) 시세
+  const barsOf = (code, d) => { const st = D.stocks[code]; return ((st && st.bars && st.bars[d]) || []).map(([t, o, h, l, c]) => ({t, o, h, l, c})); };
+  const endOf = (tm) => { const [h, m] = tm.split(":").map(Number), e = h * 60 + m + 30; return `${String(Math.floor(e / 60)).padStart(2, "0")}:${String(e % 60).padStart(2, "0")}`; };
+  // 날짜별 채점 재료: 30분봉 있으면 그걸로, 없으면 일봉 하나(whole)로. final = 그날 일봉 확정(20:00 이후 입력)
+  const daysFor = (code) => {
+    const st = D.stocks[code] || {}, cd = st.candles || {}, bd = st.bars || {};
+    return [...new Set([...Object.keys(cd), ...Object.keys(bd)])].sort().map((d) => {
+      const bars = barsOf(code, d), final = !!cd[d];
+      if (bars.length) return {d, bars, whole: false, final, live: final ? null : endOf(bars[bars.length - 1].t)};
+      const c = cd[d]; return {d, bars: [{t: "00:00", o: c[0], h: c[1], l: c[2], c: c[3]}], whole: true, final: true};
+    });
   };
-  const results = () => S.trades.map((t) => { const cs = candlesFor(t), r = Engine.evaluate(t, cs), lv = cs.find((c) => c.live && c.d >= t.date); if (lv && r.state !== "wait") r.prov = lv.live; return r; });
+  // 그날 지금까지(잠정)의 시가·고가·저가·현재가 — 30분봉을 합쳐서 만든 일봉
+  const liveOf = (code) => {
+    const ds = daysFor(code), L = ds.length ? ds[ds.length - 1] : null;
+    if (!L || !L.live) return null;
+    const agg = (bs) => bs.length ? [bs[0].o, Math.max(...bs.map((b) => b.h)), Math.min(...bs.map((b) => b.l)), bs[bs.length - 1].c] : null;
+    const pk = pickOf(L.d, code);
+    return {d: L.d, at: L.live, ohlc: agg(L.bars), after: pk && pk.addedAt ? agg(L.bars.filter((b) => b.t >= pk.addedAt)) : null};
+  };
+  const withLive = (code, cs) => { const L = liveOf(code); return L ? [...cs, {d: L.d, o: L.ohlc[0], h: L.ohlc[1], l: L.ohlc[2], c: L.ohlc[3], live: L.at}] : cs; };
+  const results = () => S.trades.map((t) => { const ds = daysFor(t.code), r = Engine.evaluate(t, ds), lv = ds.find((x) => x.live && x.d >= t.date); if (lv && r.state !== "wait") r.prov = lv.live; return r; });
   const reserve = (t) => t.buys.reduce((s, b) => s + (b.price || b.est || 0) * b.qty, 0);   // 시장가는 전일 종가(est)로 어림해서 묶어둠
 
   function account(rs) {
@@ -335,12 +356,13 @@ const Engine = (() => {
 
   // ----- 사다리 차트 (SVG) -----
   function chart(code, sup, res, prev, mine) {
-    const cs = withLive(code, Engine.candlesOf(D, code)).slice(-30);
+    const tb = day ? barsOf(code, day.date) : [], intra = tb.length > 0;   // 오늘 30분봉이 있으면 30분봉 차트
+    const cs = intra ? tb.map((b) => ({...b, d: day.date})) : withLive(code, Engine.candlesOf(D, code)).slice(-30);
     const narrow = window.innerWidth < 640, W = narrow ? 430 : 720, H = narrow ? 470 : 440, L = 8, R = narrow ? 96 : 108, T = 22, B = 30, PW = W - L - R;   // 폰에서는 좁은 캔버스로 그려 글자가 작아지지 않게
     const marks = [], pend = [];
     mine.forEach((r) => {
-      (r.fills || []).forEach((f) => marks.push({d: f.d, p: f.price, k: "B"}));
-      (r.exits || []).forEach((e) => marks.push({d: e.d, p: e.price, k: "S"}));
+      (r.fills || []).forEach((f) => (!intra || f.d === day.date) && marks.push({d: f.d, t: f.t, p: f.price, k: "B"}));
+      (r.exits || []).forEach((e) => (!intra || e.d === day.date) && marks.push({d: e.d, t: e.t, p: e.price, k: /손절/.test(e.why) ? "X" : "S"}));
       const fillsI = new Set((r.fills || []).map((f) => f.i));
       if (r.state === "wait" || (r.state === "hold" && r.t.date === (day && day.date))) r.t.buys.forEach((b, i) => { if (b.price && !fillsI.has(i)) pend.push({p: b.price, txt: `매수 ${b.qty}주`, col: "#FF4D5E"}); });
       if (r.state === "wait") r.t.sells.forEach((s) => s.price && pend.push({p: s.price, txt: `매도 ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
@@ -359,8 +381,11 @@ const Engine = (() => {
     lo = Math.min(lo, ...shown); hi = Math.max(hi, ...shown);
     const pad = (hi - lo) * 0.07 || hi * 0.02; lo -= pad; hi += pad;
     const y = (v) => T + (hi - v) * (H - T - B) / (hi - lo);
-    const slots = Math.max(cs.length + 1, 6), cw = PW / slots, off = slots - cs.length - 1, x = (i) => L + cw * (off + i + 0.5);   // 봉은 오른쪽부터 채움
-    const xi = (d) => { const i = cs.findIndex((c) => c.d === d); return i < 0 ? cs.length : i; };
+    const slotOf = (tm) => { const [h, m] = tm.split(":").map(Number); return (h - 8) * 2 + (m >= 30 ? 1 : 0); };
+    const slots = intra ? 24 : Math.max(cs.length + 1, 6), cw = PW / slots, off = intra ? 0 : slots - cs.length - 1;
+    const x = (i) => L + cw * (off + i + 0.5);   // 일봉은 오른쪽부터 채움
+    const xc = (c, i) => intra ? L + cw * (slotOf(c.t) + 0.5) : x(i);
+    const xm = (m) => { if (intra) return L + cw * (slotOf(m.t && m.t !== "00:00" ? m.t : "19:30") + 0.5); const i = cs.findIndex((c) => c.d === m.d); return x(i < 0 ? cs.length : i); };
     // 라벨이 겹치지 않게 위아래로 밀어 배치
     const spread = (items, gap) => { const s = items.slice().sort((a, b) => a.y - b.y); for (let i = 1; i < s.length; i++) if (s[i].ty < s[i - 1].ty + gap) s[i].ty = s[i - 1].ty + gap; return s; };
     let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(nm(code))} 사다리 차트" font-family="Noto Sans KR, sans-serif">`;
@@ -382,23 +407,27 @@ const Engine = (() => {
       s += `<rect x="${L + 6}" y="${p.ty}" width="${w}" height="18" rx="9" fill="#151517" stroke="${p.col}"/><text x="${L + 6 + w / 2}" y="${p.ty + 13}" font-size="11.5" font-weight="800" fill="${p.col}" text-anchor="middle">${label}</text>`;
     });
     // 캔들
-    const bw = Math.min(cw * 0.55, 22);
+    const bw = intra ? Math.max(Math.min(cw * 0.62, 16), 4) : Math.min(cw * 0.55, 22);
     cs.forEach((c, i) => {
-      const oo = c.o == null ? c.c : c.o, col = c.c >= oo ? "#FF4D5E" : "#5C9DFF", top = y(Math.max(oo, c.c)), bot = y(Math.min(oo, c.c));
-      s += `<g opacity="${c.live ? .6 : 1}"><line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width="2"/><rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(bot - top, 2)}" rx="2" fill="${col}"/></g>`;
-      if (c.live) s += `<rect x="${x(i) - 34}" y="${T + 6}" width="68" height="18" rx="9" fill="#2A2412" stroke="#F2C14E"/><text x="${x(i)}" y="${T + 19}" font-size="11" font-weight="800" fill="#F2C14E" text-anchor="middle">잠정 ${c.live}</text>`;
-      if (cs.length <= 8 || i === 0 || i === cs.length - 1) s += `<text x="${x(i)}" y="${H - 9}" font-size="12" fill="#C2BBAB" text-anchor="middle">${md(c.d)}</text>`;
+      const X = xc(c, i), oo = c.o == null ? c.c : c.o, col = c.c >= oo ? "#FF4D5E" : "#5C9DFF", top = y(Math.max(oo, c.c)), bot = y(Math.min(oo, c.c));
+      s += `<g opacity="${c.live ? .6 : 1}"><line x1="${X}" x2="${X}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width="${intra ? 1.4 : 2}"/><rect x="${X - bw / 2}" y="${top}" width="${bw}" height="${Math.max(bot - top, 1.5)}" rx="1.5" fill="${col}"/></g>`;
+      if (!intra && c.live) s += `<rect x="${X - 34}" y="${T + 6}" width="68" height="18" rx="9" fill="#2A2412" stroke="#F2C14E"/><text x="${X}" y="${T + 19}" font-size="11" font-weight="800" fill="#F2C14E" text-anchor="middle">잠정 ${c.live}</text>`;
+      if (!intra && (cs.length <= 8 || i === 0 || i === cs.length - 1)) s += `<text x="${X}" y="${H - 9}" font-size="12" fill="#C2BBAB" text-anchor="middle">${md(c.d)}</text>`;
     });
-    s += `<text x="${x(cs.length)}" y="${H - 9}" font-size="12" font-weight="700" fill="#F2C14E" text-anchor="middle">다음</text>`;
-    // B/S 표시
+    if (intra) {
+      for (let h = 8; h <= 20; h += 2) { const X = L + cw * (h - 8) * 2; s += `<line x1="${X}" x2="${X}" y1="${T}" y2="${H - B}" stroke="#1E1D1A"/><text x="${Math.min(Math.max(X, L + 14), L + PW - 14)}" y="${H - 9}" font-size="12" fill="#C2BBAB" text-anchor="middle">${h}시</text>`; }
+      const lt = cs[cs.length - 1], live = !(D.stocks[code].candles || {})[day.date];
+      s += `<rect x="${L + 6}" y="${T + 6}" width="${live ? 150 : 128}" height="20" rx="10" fill="#2A2412" stroke="#F2C14E"/><text x="${L + 16}" y="${T + 20}" font-size="11.5" font-weight="800" fill="#F2C14E">${md(day.date)} 30분봉 · ${live ? `${endOf(lt.t)}까지 잠정` : "확정"}</text>`;
+    } else s += `<text x="${x(cs.length)}" y="${H - 9}" font-size="12" font-weight="700" fill="#F2C14E" text-anchor="middle">다음</text>`;
+    // B(매수)·S(매도)·X(손절) 표시
     const placed = [];
     marks.sort((a, b) => b.p - a.p).forEach((m) => {
-      let step = 0; const cy = y(m.p);
-      while (placed.some((q) => q.d === m.d && q.k === m.k && q.step === step && Math.abs(q.cy - cy) < 24)) step++;   // 같은 날 가까운 표시는 옆으로 비켜서
-      placed.push({d: m.d, k: m.k, step, cy});
-      const dir = m.k === "B" ? -1 : 1, cx = x(xi(m.d)) + dir * (bw / 2 + 16 + step * 26), col = m.k === "B" ? "#FF4D5E" : "#5C9DFF";
+      let step = 0; const cy = y(m.p), mx = xm(m);
+      while (placed.some((q) => Math.abs(q.mx - mx) < 2 && q.k === m.k && q.step === step && Math.abs(q.cy - cy) < 24)) step++;   // 가까운 표시는 옆으로 비켜서
+      placed.push({mx, k: m.k, step, cy});
+      const dir = m.k === "B" ? -1 : 1, cx = mx + dir * (bw / 2 + 14 + step * 26), col = m.k === "B" ? "#FF4D5E" : m.k === "X" ? "#8A8FA0" : "#5C9DFF";
       const by = m.k === "B" ? cy + 5 : cy - 25;
-      s += `<line x1="${x(xi(m.d))}" x2="${cx}" y1="${cy}" y2="${cy}" stroke="${col}" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="${col}"/><rect x="${cx - 11}" y="${by}" width="22" height="20" rx="5" fill="${col}"/><text x="${cx}" y="${by + 14.5}" font-size="12.5" font-weight="900" fill="#fff" text-anchor="middle">${m.k}</text>`;
+      s += `<line x1="${mx}" x2="${cx}" y1="${cy}" y2="${cy}" stroke="${col}" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="${col}"/><rect x="${cx - 11}" y="${by}" width="22" height="20" rx="5" fill="${col}"/><text x="${cx}" y="${by + 14.5}" font-size="12.5" font-weight="900" fill="#fff" text-anchor="middle">${m.k === "X" ? "손" : m.k}</text>`;
     });
     return s + `</svg>`;
   }
@@ -566,7 +595,7 @@ const Engine = (() => {
   const planText = (t) => `매수 ${t.buys.map((b) => `${px(b)}×${b.qty}`).join(" / ")}${t.sells.length ? ` · 매도 ${t.sells.map((s) => (s.qty ? `${px(s)}×${s.qty}` : `${px(s)}(${s.pct}%)`)).join(" / ")}` : ""} · 손절 ${t.stop ? num(t.stop) : "–"}`;
   // ----- 오늘 계획 카드 -----
   const nowPrice = (code) => { const cs = withLive(code, Engine.candlesOf(D, code)); return cs.length ? cs[cs.length - 1].c : null; };
-  const dayRange = (t) => { const pk = pickOf(t.date, t.code) || {}, L = liveOf(t.code); if (!L || L.d !== t.date) return {}; const a = L.after && pk.addedAt ? L.after : L.ohlc; return {hi: a[1], lo: a[2], at: L.at}; };
+  const dayRange = (t) => { const pk = pickOf(t.date, t.code) || {}, L = liveOf(t.code); if (!L || L.d !== t.date) return {}; const a = L.after && pk.addedAt ? L.after : L.ohlc; return {hi: a[1], lo: a[2], at: L.at, bars: barsOf(t.code, t.date).length > 0}; };
   function planCard(r, open, res) {
     const t = r.t, [lab, c] = labOf(r), fills = r.fills || [], exits = r.exits || [];
     const final = !!(D.stocks[t.code] && D.stocks[t.code].candles && D.stocks[t.code].candles[t.date]);
@@ -636,16 +665,17 @@ const Engine = (() => {
   // 추가 매수: 이미 지나간 가격으로 체결되지 않게, 지정가는 오늘 지금까지 저가(잠정)보다 낮아야 함
   function openAddBuy(t, panel) {
     const pk = pickOf(t.date, t.code) || {}, R = dayRange(t);
-    const sup = (pk.supports || []).filter((v) => (!R.lo || v < R.lo) && (!t.stop || v > t.stop)).sort((a, z) => z - a);
+    const LO = R.bars ? null : R.lo;   // 30분봉이 있으면 주문 뒤 봉만 쳐서 가격 제한이 필요 없음
+    const sup = (pk.supports || []).filter((v) => (!LO || v < LO) && (!t.stop || v > t.stop)).sort((a, z) => z - a);
     legForm(panel, "추가 매수",
       sup.map((v) => `<button type="button" class="chip s" data-ap="${v}">지지 ${num(v)}</button>`).join("") + `<button type="button" class="chip m" data-at="close">오늘 종가에 사기</button><button type="button" class="chip m" data-at="open">내일 시가에 사기</button>`,
-      R.lo ? `오늘 지금까지 저가 ${num(R.lo)}원(잠정 ${esc(R.at)}). 그보다 낮은 가격만 지정가로 추가할 수 있어요.` : "지정가나 시장가로 한 칸씩 추가해요.",
+      R.bars ? `지금 넣으면 다음 30분봉(${esc(R.at)} 이후)부터 체결로 쳐요. 이미 지나간 봉은 안 쳐요.` : LO ? `오늘 지금까지 저가 ${num(LO)}원(잠정 ${esc(R.at)}). 그보다 낮은 가격만 지정가로 추가할 수 있어요.` : "지정가나 시장가로 한 칸씩 추가해요.",
       t.buys[t.buys.length - 1].qty || 10,
       (type, price, q) => {
         if (!canOrder(day)) return "주문 시간이 지났어요.";
         if (!q) return "수량을 넣어주세요.";
         if (!type && !price) return "가격을 넣거나 시장가 버튼을 눌러주세요.";
-        if (price && R.lo && price >= R.lo) return `지금까지 저가 ${num(R.lo)}원보다 낮은 가격만 추가할 수 있어요. (이미 지나간 가격은 체결로 안 쳐요)`;
+        if (price && LO && price >= LO) return `지금까지 저가 ${num(LO)}원보다 낮은 가격만 추가할 수 있어요. (이미 지나간 가격은 체결로 안 쳐요)`;
         if (price && t.stop && price <= t.stop) return `손절가 ${num(t.stop)}원보다 낮은 매수는 안 돼요.`;
         const est = pk.prev || (Engine.candlesOf(D, t.code).filter((c) => c.d < t.date).pop() || {}).c || null;
         if ((price || est || 0) * q > account(results()).cash) return "가상 현금이 모자라요. 수량을 줄여보세요.";
@@ -655,17 +685,17 @@ const Engine = (() => {
   // 매도 추가: 지정가는 오늘 지금까지 고가(잠정)보다 높아야 함. 예전 % 매도 칸은 개수로 바꿔서 섞이게 함
   function openAddSell(t, panel, res) {
     const R = dayRange(t), lb = t.buys.filter((b) => b.price), maxB = lb.length ? Math.max(...lb.map((b) => b.price)) : 0;
-    const floor = Math.max(R.hi || 0, maxB);
+    const HI = R.bars ? null : R.hi, floor = Math.max(HI || 0, maxB);
     const planQ = t.buys.reduce((s, b) => s + b.qty, 0), used = t.sells.reduce((s, x) => s + (x.qty || Math.floor(planQ * (x.pct || 0) / 100)), 0);
     legForm(panel, "매도 추가",
       (res || []).filter((v) => v > floor).map((v) => `<button type="button" class="chip r" data-ap="${v}">고비 ${num(v)}</button>`).join("") + `<button type="button" class="chip m" data-at="close">오늘 종가에 팔기</button><button type="button" class="chip m" data-at="open">내일 시가에 팔기</button>`,
-      R.hi ? `오늘 지금까지 고가 ${num(R.hi)}원(잠정 ${esc(R.at)}). 그보다 높은 가격만 지정가로 추가할 수 있어요.` : "지정가나 시장가로 한 칸씩 추가해요. 가진 것보다 많이 팔리지는 않아요.",
+      R.bars ? `지금 넣으면 다음 30분봉(${esc(R.at)} 이후)부터 체결로 쳐요. 가진 것보다 많이 팔리지는 않아요.` : HI ? `오늘 지금까지 고가 ${num(HI)}원(잠정 ${esc(R.at)}). 그보다 높은 가격만 지정가로 추가할 수 있어요.` : "지정가나 시장가로 한 칸씩 추가해요. 가진 것보다 많이 팔리지는 않아요.",
       Math.max(planQ - used, 1),
       (type, price, q) => {
         if (!canOrder(day)) return "주문 시간이 지났어요.";
         if (!q) return "수량을 넣어주세요.";
         if (!type && !price) return "가격을 넣거나 시장가 버튼을 눌러주세요.";
-        if (price && price <= floor) return R.hi && R.hi >= maxB ? `지금까지 고가 ${num(R.hi)}원보다 높은 가격만 추가할 수 있어요.` : `매도가는 가장 높은 매수가 ${num(maxB)}원보다 높아야 해요.`;
+        if (price && price <= floor) return HI && HI >= maxB ? `지금까지 고가 ${num(HI)}원보다 높은 가격만 추가할 수 있어요.` : `매도가는 가장 높은 매수가 ${num(maxB)}원보다 높아야 해요.`;
         const conv = (arr) => arr.map((x) => x.qty ? x : {...x, qty: Math.floor(planQ * (x.pct || 0) / 100), pct: undefined});
         t.sells = conv(t.sells);
         const leg = type ? {type, price: null, qty: q, at: kstNow().slice(11)} : {price, qty: q, at: kstNow().slice(11)};
