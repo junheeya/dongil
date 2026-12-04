@@ -49,6 +49,7 @@ section{margin-top:34px}
 button.chip{background:transparent;font-family:inherit;cursor:pointer;min-height:32px}
 .chip.s.on{background:var(--down);color:#fff}.chip.r.on{background:var(--up);color:#fff}
 .chip.k{color:var(--sub);border-color:var(--line)}.chip.k.on{background:var(--sub);color:#0B0B0C}
+.chip.m{color:var(--gold);border-color:var(--gold)}.chip.m.on{background:var(--gold);color:#0B0B0C}
 .hint{font-size:13px;color:var(--gold);margin:8px 0 0}
 .chart{margin-top:12px;background:#0F0F11;border:1px solid var(--line);border-radius:14px;padding:6px}
 .chart svg{width:100%;height:auto;display:block}
@@ -128,6 +129,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
         <li>넥스트레이드(08:00~20:00) 기준으로 하루를 봐요. 주문은 그날 20:00 전까지 넣을 수 있고, 채점은 그날 08:00~20:00 전체 시가·고가·저가·종가로 해요. 전일 종가도 20:00 종가예요.</li>
         <li>장 중에 이미 지나간 가격을 보고 주문하면 연습이 안 돼요. 계획은 가격이 오기 전에 세우는 게 원칙!</li>
         <li>장 중에 추가된 종목(예: "14:00 추가")은 그날 추가 시각 이후의 고가·저가로만 채점해요.</li>
+        <li>시장가: "오늘 종가에 사기/팔기"는 그날 20:00 종가로, "내일 시가에 사기/팔기"는 다음 거래일 08:00 시초가로 체결돼요. 주문할 때는 전일 종가로 어림해서 현금을 묶어둬요.</li>
         <li>수수료·세금은 빼고 계산해요.</li>
       </ul>
     </details>
@@ -161,45 +163,60 @@ const Engine = (() => {
     if (sells.length && sells.every((s) => s.qty)) return sells.map((s) => s.qty);   // 개수로 정한 매도: 그대로 (보유보다 많으면 팔 때 남은 만큼만)
     let left = q; return sells.map((s, i) => { const n = i === sells.length - 1 ? left : Math.floor(q * s.pct / 100); left -= n; return n; });
   };
+  // 하루를 시가 → 장중 → 종가 순서로 본다. 매수·매도 칸 type: limit(지정가, 기본) / close(그날 20:00 종가) / open(다음 거래일 시가)
   function evaluate(t0, cs) {
-    const t = norm(t0);
+    const t = norm(t0), T = (x) => x.type || "limit";
     const day0 = cs.find((c) => c.d === t.date);
     if (!day0) return {state: "wait", t};
-    const fills = [];
-    t.buys.forEach((b, i) => { if (day0.l <= b.price) fills.push({i, price: Math.min(b.price, day0.o), qty: b.qty, d: t.date}); });
-    if (!fills.length) return {state: "miss", t, why: `저가 ${day0.l.toLocaleString("ko-KR")}원까지만 내려옴`};
-    const qty = fills.reduce((s, f) => s + f.qty, 0), cost = fills.reduce((s, f) => s + f.price * f.qty, 0), avg = cost / qty;
-    let remain = qty, key = -1, legQ = [], legDone = [];
-    const exits = [];
+    const after = cs.filter((c) => c.d >= t.date), next = after.find((c) => c.d > t.date);
+    const fills = [], exits = [];
+    let bought = 0, cost = 0, remain = 0, key = -1, legQ = null, legDone = [], lastC = day0;
+    const buy = (price, qty, d) => { fills.push({price, qty, d}); bought += qty; cost += price * qty; remain += qty; };
     const sell = (price, n, d, why) => { n = Math.min(n, remain); if (n > 0) { exits.push({price, qty: n, d, why}); remain -= n; } };
-    const after = cs.filter((c) => c.d >= t.date);
-    let lastC = day0;
     for (const c of after) {
       lastC = c;
       const r = rulesAt(t, c.d);
-      if (r.k !== key) { key = r.k; legQ = alloc(remain, r.sells); legDone = r.sells.map(() => false); }
-      const hitLeg = (i, price, why) => { if (!legDone[i]) { legDone[i] = true; sell(price, legQ[i], c.d, why); } };
-      if (c.d === t.date) {
-        if (r.stop && r.stop < avg && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
-        else r.sells.forEach((s, i) => { if (c.o < s.price && c.h >= s.price) hitLeg(i, s.price, `${i + 1}차 매도가 도달`); });
-      } else if (t.closeAfter && c.d > t.closeAfter) {
-        sell(c.o, remain, c.d, "다음 날 시가 정리");
-      } else if (r.stop && c.o <= r.stop) {
-        sell(c.o, remain, c.d, "갭하락, 시가 손절");
-      } else {
-        r.sells.forEach((s, i) => { if (c.o >= s.price) hitLeg(i, c.o, `갭상승, ${i + 1}차 시가 매도`); });
-        if (r.stop && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
-        else r.sells.forEach((s, i) => { if (c.h >= s.price) hitLeg(i, s.price, `${i + 1}차 매도가 도달`); });
+      if (r.k !== key) { key = r.k; legQ = null; legDone = r.sells.map(() => false); }
+      const hit = (i, price, why) => {
+        if (!legQ && remain > 0) legQ = r.sells.every((x) => x.qty) ? r.sells.map((x) => x.qty) : alloc(remain, r.sells);
+        if (legQ && !legDone[i]) { legDone[i] = true; sell(price, legQ[i], c.d, why); }
+      };
+      // 시가
+      if (c.d > t.date) {
+        if (remain > 0) {
+          if (t.closeAfter && c.d > t.closeAfter) sell(c.o, remain, c.d, "다음 날 시가 정리");
+          else if (r.stop && c.o <= r.stop) sell(c.o, remain, c.d, "갭하락, 시가 손절");
+          else r.sells.forEach((x, i) => { if (T(x) === "open") hit(i, c.o, `${i + 1}차 시가 매도`); else if (T(x) === "limit" && c.o >= x.price) hit(i, c.o, `갭상승, ${i + 1}차 시가 매도`); });
+        }
+        if (c === next) t.buys.forEach((b) => { if (T(b) === "open") buy(c.o, b.qty, c.d); });
       }
-      if (remain === 0) break;
+      // 장중
+      if (c.d === t.date) t.buys.forEach((b) => { if (T(b) === "limit" && c.l <= b.price) buy(Math.min(b.price, c.o), b.qty, c.d); });
+      if (remain > 0) {
+        const avg = cost / bought;
+        if (c.d === t.date) {
+          if (r.stop && r.stop < avg && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
+          else r.sells.forEach((x, i) => { if (T(x) === "limit" && c.o < x.price && c.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`); });
+        } else if (r.stop && c.l <= r.stop) sell(r.stop, remain, c.d, "손절가 도달");
+        else r.sells.forEach((x, i) => { if (T(x) === "limit" && c.h >= x.price) hit(i, x.price, `${i + 1}차 매도가 도달`); });
+      }
+      // 종가
+      if (remain > 0) {
+        if (t.closeAt && c.d === t.closeAt) sell(c.c, remain, c.d, "종가 정리");
+        else r.sells.forEach((x, i) => { if (T(x) === "close") hit(i, c.c, `${i + 1}차 종가 매도`); });
+      }
+      if (c.d === t.date) t.buys.forEach((b) => { if (T(b) === "close") buy(c.c, b.qty, c.d); });
+      const pendingOpen = t.buys.some((b) => T(b) === "open") && !(next && c.d >= next.d);
+      if (remain === 0 && bought > 0 && !pendingOpen) break;
     }
-    const proceeds = exits.reduce((s, e) => s + e.price * e.qty, 0), soldQ = qty - remain;
-    const realized = proceeds - avg * soldQ;
-    const res = {t, fills, qty, cost, avg, exits, remain, realized, last: lastC.c, lastDate: lastC.d};
-    if (remain > 0) {
+    const pendingBuy = t.buys.some((b) => T(b) === "open") && !next;
+    if (!fills.length) return pendingBuy ? {state: "wait", t} : {state: "miss", t, why: `저가 ${day0.l.toLocaleString("ko-KR")}원까지만 내려옴`};
+    const avg = cost / bought, proceeds = exits.reduce((a, e) => a + e.price * e.qty, 0), soldQ = bought - remain;
+    const res = {t, fills, qty: bought, cost, avg, exits, remain, realized: proceeds - avg * soldQ, last: lastC.c, lastDate: lastC.d};
+    if (remain > 0 || pendingBuy) {
       const r = rulesAt(t, "9999");
-      const open = r.k === key ? r.sells.filter((s, i) => !legDone[i]) : r.sells;
-      return {...res, state: "hold", openSells: open, stop: r.stop, why: t.closeAfter ? "다음 날 시가 정리 예약" : ""};
+      const open = r.k === key ? r.sells.filter((x, i) => !legDone[i]) : r.sells;
+      return {...res, state: "hold", openSells: open, stop: r.stop, why: t.closeAt ? "오늘 종가 정리 예약" : t.closeAfter ? "다음 날 시가 정리 예약" : pendingBuy ? "내일 시가 매수 대기" : ""};
     }
     const pl = proceeds - cost;
     return {...res, state: pl > 0 ? "win" : pl < 0 ? "loss" : "even", pl, exitDate: exits[exits.length - 1].d};
@@ -242,7 +259,7 @@ const Engine = (() => {
     return cs;
   };
   const results = () => S.trades.map((t) => Engine.evaluate(t, candlesFor(t)));
-  const reserve = (t) => t.buys.reduce((s, b) => s + b.price * b.qty, 0);
+  const reserve = (t) => t.buys.reduce((s, b) => s + (b.price || b.est || 0) * b.qty, 0);   // 시장가는 전일 종가(est)로 어림해서 묶어둠
 
   function account(rs) {
     let cash = SEED, hold = 0, pend = 0;   // pend = 체결 대기 중이라 묶여 있는 돈 (손실 아님)
@@ -288,12 +305,12 @@ const Engine = (() => {
       (r.fills || []).forEach((f) => marks.push({d: f.d, p: f.price, k: "B"}));
       (r.exits || []).forEach((e) => marks.push({d: e.d, p: e.price, k: "S"}));
       if (r.state === "wait") {
-        r.t.buys.forEach((b, i) => pend.push({p: b.price, txt: `매수${r.t.buys.length > 1 ? i + 1 : ""} ${b.qty}주`, col: "#FF4D5E"}));
-        r.t.sells.forEach((s, i) => pend.push({p: s.price, txt: `매도${r.t.sells.length > 1 ? i + 1 : ""} ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
+        r.t.buys.forEach((b, i) => b.price && pend.push({p: b.price, txt: `매수${r.t.buys.length > 1 ? i + 1 : ""} ${b.qty}주`, col: "#FF4D5E"}));
+        r.t.sells.forEach((s, i) => s.price && pend.push({p: s.price, txt: `매도${r.t.sells.length > 1 ? i + 1 : ""} ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
         if (r.t.stop) pend.push({p: r.t.stop, txt: "손절", col: "#5C9DFF"});
       }
       if (r.state === "hold") {
-        r.openSells.forEach((s, i) => pend.push({p: s.price, txt: `매도 ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
+        r.openSells.forEach((s, i) => s.price && pend.push({p: s.price, txt: `매도 ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
         if (r.stop) pend.push({p: r.stop, txt: "손절", col: "#5C9DFF"});
       }
     });
@@ -377,9 +394,11 @@ const Engine = (() => {
         : todayPlan ? `<div class="lock">오늘 ${esc(nm(p.code))} 계획은 이미 세웠어요. 바꾸고 싶으면 아래 기록에서 "계획 취소" 후 다시 세우세요.</div>`
         : `<form id="orderForm" novalidate>
           <label>분할 매수 · 가격과 수량</label>
+          <div class="chips" style="margin:0 0 8px"><button type="button" class="chip m" data-m="b-close">오늘 종가에 사기</button><button type="button" class="chip m" data-m="b-open">내일 시가에 사기</button></div>
           <div id="buyLegs">${legRow("b", 1, "", "")}${legRow("b", 2, "", "")}</div>
           <button type="button" class="btn sm" id="addBuy">+ 매수 칸 추가</button>
           <label>분할 매도 · 가격과 개수 (개수 비우면 산 수량을 똑같이 나눠요)</label>
+          <div class="chips" style="margin:0 0 8px"><button type="button" class="chip m" data-m="s-close">오늘 종가에 팔기</button><button type="button" class="chip m" data-m="s-open">내일 시가에 팔기</button></div>
           <div id="sellLegs">${legRow("s", 1, "", "")}${legRow("s", 2, "", "")}</div>
           <button type="button" class="btn sm" id="addSell">+ 매도 칸 추가</button>
           <label for="fStop">여기 깨지면 전량 손절</label>
@@ -395,29 +414,47 @@ const Engine = (() => {
       </div>
     </div>`;
     document.querySelectorAll(".tab[data-code]").forEach((b) => b.addEventListener("click", () => { cur = b.dataset.code; render(); }));
-    if (open && !todayPlan) bindForm(p);
+    if (open && !todayPlan) bindForm(p, prev);
     bindRowActions();
   }
 
   function readLegs(id) {
-    return [...document.querySelectorAll(`#${id} .leg`)].map((el) => ({a: toNum(el.querySelector(".lp").value), b: toNum(el.querySelector(".lq").value)})).filter((x) => x.a);
+    return [...document.querySelectorAll(`#${id} .leg`)].map((el) => ({type: el.dataset.type || null, a: el.dataset.type ? null : toNum(el.querySelector(".lp").value), b: toNum(el.querySelector(".lq").value)})).filter((x) => x.a || x.type);
   }
   function readPlan() {
-    const buys = readLegs("buyLegs").map((x) => ({price: x.a, qty: x.b}));
-    let sells = readLegs("sellLegs").map((x) => ({price: x.a, qty: x.b}));
+    const mk = (x, o) => x.type ? {type: x.type, price: null, ...o} : {price: x.a, ...o};
+    const buys = readLegs("buyLegs").map((x) => mk(x, {qty: x.b, est: x.type ? curPrev : undefined}));
+    let sells = readLegs("sellLegs").map((x) => mk(x, {qty: x.b}));
     const total = buys.reduce((s, b) => s + (b.qty || 0), 0);
     if (sells.length && total && sells.every((s) => !s.qty)) { const base = Math.floor(total / sells.length); sells = sells.map((s, i) => ({...s, qty: i === sells.length - 1 ? total - base * (sells.length - 1) : base})); }   // 개수 비우면 산 수량을 똑같이 나눔
     return {buys, sells, stop: toNum($("fStop").value), memo: $("fMemo").value.trim()};
   }
-  function bindForm(p) {
+  let curPrev = null;
+  const MKT = {close: "오늘 종가", open: "내일 시가"};
+  const ep = (b) => b.price || b.est || 0;   // 시장가 칸은 전일 종가로 어림
+  function bindForm(p, prev) {
+    curPrev = prev;
     const renum = (box) => box.querySelectorAll(".leg").forEach((el, i) => { el.querySelector(".legno").textContent = `${i + 1}차`; });
     const wire = () => {
-      document.querySelectorAll("#orderForm .leg .x").forEach((b) => { b.onclick = () => { const box = b.closest("#buyLegs,#sellLegs"); if (box.querySelectorAll(".leg").length > 1) { b.parentElement.remove(); renum(box); upd(); } }; });
+      document.querySelectorAll("#orderForm .leg .x").forEach((b) => { b.onclick = () => { const box = b.closest("#buyLegs,#sellLegs"); if (box.querySelectorAll(".leg").length > 1) { b.parentElement.remove(); renum(box); } else clearLeg(b.parentElement); upd(); }; });
       document.querySelectorAll("#orderForm input, #orderForm textarea").forEach((el) => { el.oninput = upd; });
     };
     const add = (id, kind) => { const box = $(id), n = box.querySelectorAll(".leg").length; if (n >= 4) return; box.insertAdjacentHTML("beforeend", legRow(kind, n + 1)); wire(); };
     $("addBuy").onclick = () => add("buyLegs", "b");
     $("addSell").onclick = () => add("sellLegs", "s");
+    // 시장가 칩: 오늘 종가 / 내일 시가 (다시 누르면 빠짐)
+    const clearLeg = (el) => { delete el.dataset.type; const lp = el.querySelector(".lp"); lp.value = ""; lp.readOnly = false; el.querySelector(".lq").value = ""; };
+    document.querySelectorAll("button.chip[data-m]").forEach((c) => c.addEventListener("click", () => {
+      const [k, type] = c.dataset.m.split("-"), id = k === "b" ? "buyLegs" : "sellLegs", box = $(id);
+      const legs = [...box.querySelectorAll(".leg")];
+      const same = legs.find((el) => el.dataset.type === type);
+      if (same) { clearLeg(same); upd(); return; }
+      let el = legs.find((x) => !x.dataset.type && !toNum(x.querySelector(".lp").value));
+      if (!el) { if (legs.length >= 4) return; add(id, k); el = [...box.querySelectorAll(".leg")].pop(); }
+      el.dataset.type = type; const lp = el.querySelector(".lp"); lp.value = MKT[type] + " (시장가)"; lp.readOnly = true;
+      if (k === "b" && !toNum(el.querySelector(".lq").value)) el.querySelector(".lq").value = lastQty;
+      upd();
+    }));
     // 지지·고비 칩을 누르면 가격이 칸에 들어감 (다시 누르면 빠짐). 매수 수량은 직전 칸 수량(없으면 10주)으로 채움
     let lastQty = 10;
     document.querySelectorAll("button.chip[data-k]").forEach((c) => c.addEventListener("click", () => {
@@ -425,24 +462,26 @@ const Engine = (() => {
       if (k === "x") { $("fStop").value = toNum($("fStop").value) === v ? "" : num(v); upd(); return; }
       const id = k === "b" ? "buyLegs" : "sellLegs", box = $(id);
       const legs = [...box.querySelectorAll(".leg")];
-      const same = legs.find((el) => toNum(el.querySelector(".lp").value) === v);
+      const same = legs.find((el) => !el.dataset.type && toNum(el.querySelector(".lp").value) === v);
       if (same) { same.querySelector(".lp").value = ""; same.querySelector(".lq").value = ""; upd(); return; }
-      let el = legs.find((x) => !toNum(x.querySelector(".lp").value));
+      let el = legs.find((x) => !x.dataset.type && !toNum(x.querySelector(".lp").value));
       if (!el) { if (legs.length >= 4) return; add(id, k); el = [...box.querySelectorAll(".leg")].pop(); }
       el.querySelector(".lp").value = num(v);
       if (k === "b" && !toNum(el.querySelector(".lq").value)) el.querySelector(".lq").value = lastQty;
       upd();
     }));
     function upd() {
-      const legP = (id) => [...document.querySelectorAll(`#${id} .leg`)].map((el) => toNum(el.querySelector(".lp").value)).filter(Boolean);
+      const legP = (id) => [...document.querySelectorAll(`#${id} .leg`)].map((el) => el.dataset.type ? null : toNum(el.querySelector(".lp").value)).filter(Boolean);
+      const types = (id) => [...document.querySelectorAll(`#${id} .leg`)].map((el) => el.dataset.type).filter(Boolean);
+      document.querySelectorAll("button.chip[data-m]").forEach((c) => { const [k, ty] = c.dataset.m.split("-"); c.classList.toggle("on", types(k === "b" ? "buyLegs" : "sellLegs").includes(ty)); });
       const onB = legP("buyLegs"), onS = legP("sellLegs"), onX = toNum($("fStop").value);
       document.querySelectorAll("button.chip[data-k]").forEach((c) => { const v = +c.dataset.p, k = c.dataset.k; c.classList.toggle("on", k === "b" ? onB.includes(v) : k === "s" ? onS.includes(v) : onX === v); });
       const qs = [...document.querySelectorAll("#buyLegs .lq")].map((x) => toNum(x.value)).filter(Boolean); if (qs.length) lastQty = qs[qs.length - 1];
       const P = readPlan(), bs = P.buys.filter((b) => b.qty);
       if (!bs.length) { $("calc").innerHTML = ""; return; }
-      const q = bs.reduce((s, b) => s + b.qty, 0), cost = bs.reduce((s, b) => s + b.price * b.qty, 0), avg = cost / q;
-      let t = `다 사면 <b>${num(q)}주 · ${won(cost)}</b> (평균 ${won(avg)}) · 쓸 수 있는 현금 ${won(account(results()).cash)}`;
-      const sq = P.sells.reduce((s, x) => s + (x.qty || 0), 0), ok = P.sells.length && P.sells.every((x) => x.qty) && sq <= q;
+      const q = bs.reduce((s, b) => s + b.qty, 0), cost = bs.reduce((s, b) => s + ep(b) * b.qty, 0), avg = cost / q;
+      let t = `다 사면 <b>${num(q)}주 · ${bs.some((b) => b.type) ? "약 " : ""}${won(cost)}</b> (평균 ${won(avg)}) · 쓸 수 있는 현금 ${won(account(results()).cash)}${bs.some((b) => b.type) ? "<br><small>시장가 칸은 전일 종가로 어림했어요. 실제 체결가는 저녁에 정해져요.</small>" : ""}`;
+      const sq = P.sells.reduce((s, x) => s + (x.qty || 0), 0), ok = P.sells.length && P.sells.every((x) => x.qty && x.price) && sq <= q;
       if (ok) { const out = P.sells.reduce((s, x) => s + x.price * x.qty, 0); t += `<br>매도가 다 닿으면 <b class="up">${sgn(out - avg * sq)} (${pct((out / (avg * sq) - 1) * 100)})</b>${sq < q ? ` · ${q - sq}주는 남겨둠` : ""}`; }
       if (P.stop) t += ` · 손절되면 <b class="down">${sgn((P.stop - avg) * q)} (${pct((P.stop / avg - 1) * 100)})</b>`;
       if (ok && P.stop && avg > P.stop) { const tgt = P.sells.reduce((s, x) => s + x.price * x.qty, 0) / sq; t += ` · 손익비 <b>${((tgt - avg) / (avg - P.stop)).toFixed(1)} : 1</b>`; }
@@ -457,15 +496,15 @@ const Engine = (() => {
       if (!P.buys.length) return say("매수가를 하나 이상 넣어주세요.", false);
       if (P.buys.some((b) => !b.qty)) return say("매수 칸마다 수량을 넣어주세요.", false);
       if (!P.sells.length && !P.stop) return say("매도가나 손절가 중 하나는 정해두세요. 그게 원칙의 시작이에요.", false);
-      const maxB = Math.max(...P.buys.map((b) => b.price)), minB = Math.min(...P.buys.map((b) => b.price));
-      if (P.sells.some((s) => s.price <= maxB)) return say("매도가는 가장 높은 매수가보다 높아야 해요.", false);
+      const lb = P.buys.filter((b) => b.price), maxB = lb.length ? Math.max(...lb.map((b) => b.price)) : 0, minB = Math.min(...P.buys.map(ep));
+      if (P.sells.some((s) => s.price && s.price <= maxB)) return say("매도가는 가장 높은 매수가보다 높아야 해요.", false);
       if (P.sells.some((x) => !x.qty)) return say("매도 칸마다 개수를 넣거나, 전부 비워두세요. (비우면 산 수량을 똑같이 나눠요)", false);
       if (P.sells.reduce((s, x) => s + x.qty, 0) > P.buys.reduce((s, b) => s + b.qty, 0)) return say("매도 개수 합이 매수 수량보다 많아요.", false);
       if (P.stop && P.stop >= minB) return say("손절가는 가장 낮은 매수가보다 낮아야 해요.", false);
       if (!P.memo) return say("한 줄 매매일지를 적어주세요. 왜 여기서 사는지가 제일 중요해요.", false);
-      const cost = P.buys.reduce((s, b) => s + b.price * b.qty, 0);
+      const cost = P.buys.reduce((s, b) => s + ep(b) * b.qty, 0);
       if (cost > account(results()).cash) return say("가상 현금이 모자라요. 수량을 줄여보세요.", false);
-      P.sells.sort((a, b) => a.price - b.price); P.buys.sort((a, b) => b.price - a.price);
+      P.sells.sort((a, b) => (a.price || 1e15) - (b.price || 1e15)); P.buys.sort((a, b) => (b.price || 1e15) - (a.price || 1e15));
       S.trades.push({id: Date.now().toString(36), code: p.code, date: day.date, buys: P.buys, sells: P.sells, stop: P.stop, memo: P.memo, at: kstNow()});
       save(); render();
     });
@@ -473,7 +512,8 @@ const Engine = (() => {
   }
 
   const LABEL = {wait: ["체결 대기", "wait"], miss: ["미체결", "miss"], hold: ["보유 중", "hold"], win: ["익절", "win"], loss: ["손절", "loss"], even: ["본전", "wait"]};
-  const planText = (t) => `매수 ${t.buys.map((b) => `${num(b.price)}×${b.qty}`).join(" / ")}${t.sells.length ? ` · 매도 ${t.sells.map((s) => (s.qty ? `${num(s.price)}×${s.qty}` : `${num(s.price)}(${s.pct}%)`)).join(" / ")}` : ""} · 손절 ${t.stop ? num(t.stop) : "–"}`;
+  const px = (x) => x.type ? `${{close: "오늘 종가", open: "내일 시가"}[x.type]}` : num(x.price);
+  const planText = (t) => `매수 ${t.buys.map((b) => `${px(b)}×${b.qty}`).join(" / ")}${t.sells.length ? ` · 매도 ${t.sells.map((s) => (s.qty ? `${px(s)}×${s.qty}` : `${px(s)}(${s.pct}%)`)).join(" / ")}` : ""} · 손절 ${t.stop ? num(t.stop) : "–"}`;
   function row(r) {
     const t = r.t, [lab, c] = LABEL[r.state];
     let res = "";
@@ -486,7 +526,7 @@ const Engine = (() => {
       <div>📝 ${esc(t.memo)}</div>
       ${t.review ? `<div>🔁 복기: ${esc(t.review)}</div>` : ""}
       ${(isDone(r) || r.state === "miss") && !t.review ? `<div class="review"><input data-review="${t.id}" maxlength="80" placeholder="결과 보고 한 줄 복기 (원칙 지켰나요?)"><button class="btn sm" data-save="${t.id}" type="button">저장</button></div>` : ""}
-      ${r.state === "hold" && !t.closeAfter ? `<div class="mini"><button class="btn sm" data-edit="${t.id}" type="button">다음 날부터 매도·손절 바꾸기</button><button class="btn sm" data-close="${t.id}" type="button">다음 날 시가에 정리</button></div>` : ""}
+      ${r.state === "hold" && !t.closeAfter && !t.closeAt ? `<div class="mini"><button class="btn sm" data-edit="${t.id}" type="button">다음 날부터 매도·손절 바꾸기</button>${canOrder(day) && !(D.stocks[t.code] && D.stocks[t.code].candles && D.stocks[t.code].candles[day.date]) ? `<button class="btn sm" data-closeat="${t.id}" type="button">오늘 종가에 정리</button>` : ""}<button class="btn sm" data-close="${t.id}" type="button">다음 날 시가에 정리</button></div>` : ""}
       ${r.state === "wait" && canOrder(day) && t.date === day.date ? `<div class="mini"><button class="btn sm" data-cancel="${t.id}" type="button">계획 취소</button></div>` : ""}
     </div>`;
   }
@@ -494,6 +534,7 @@ const Engine = (() => {
     const find = (id) => S.trades.find((t) => t.id === id);
     document.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => { const v = document.querySelector(`[data-review="${b.dataset.save}"]`).value.trim(); if (v) { find(b.dataset.save).review = v; save(); render(); } }));
     document.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => { S.trades = S.trades.filter((t) => t.id !== b.dataset.cancel); save(); render(); }));
+    document.querySelectorAll("[data-closeat]").forEach((b) => b.addEventListener("click", () => { const t = find(b.dataset.closeat); t.closeAt = day.date; save(); render(); }));
     document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { const t = find(b.dataset.close); t.closeAfter = lastDateOf(t.code); save(); render(); }));
     document.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
       const t = find(b.dataset.edit), rr = Engine.rulesAt(Engine.norm(t), "9999"), box = b.parentElement;
