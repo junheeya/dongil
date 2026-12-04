@@ -4,16 +4,17 @@
 //            (오늘 종목 + 최근 종목처럼 누가 들고 있을 수 있는 종목은 계속 추가)
 // 새 종목은 stocks 에 { name, candles:{} } 로 등록하고, pick 의 prev 에 전일 종가를 넣어주세요.
 // levels = 사다리(고비), supports = 차트 사진의 기준선(지지).
+// 장중 잠정: stocks[code].live = { d, at, ohlc:[시가(모르면 null), 고가, 저가, 현재가], after?(장중 추가 종목) } — 저녁 확정 일봉이 들어오면 자동으로 무시됨
 window.TRAIN_DATA = {
   sample: false,
   seed: 10000000,
-  updated: "2026-12-04 10:24",
+  updated: "2026-12-04 12:22",
   stocks: {
-    "010120": { name: "LS ELECTRIC", candles: {} },
-    "005930": { name: "삼성전자", candles: {} },
-    "000660": { name: "SK하이닉스", candles: {} },
-    "018260": { name: "삼성에스디에스", candles: {} },
-    "064400": { name: "LG씨엔에스", candles: {} }
+    "010120": { name: "LS ELECTRIC", candles: {}, live: { d: "2026-12-04", at: "12:20", ohlc: [null, 182500, 162100, 163000] } },
+    "005930": { name: "삼성전자", candles: {}, live: { d: "2026-12-04", at: "12:20", ohlc: [null, 195700, 195600, 195700] } },
+    "000660": { name: "SK하이닉스", candles: {}, live: { d: "2026-12-04", at: "12:20", ohlc: [null, 1431000, 1308000, 1309000] } },
+    "018260": { name: "삼성에스디에스", candles: {}, live: { d: "2026-12-04", at: "12:20", ohlc: [null, 238500, 235000, 238500], after: [null, 238500, 238500, 238500] } },
+    "064400": { name: "LG씨엔에스", candles: {}, live: { d: "2026-12-04", at: "12:20", ohlc: [null, 84700, 84700, 84700], after: [null, 84700, 84700, 84700] } }
   },
   days: [
     {
