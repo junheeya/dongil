@@ -524,7 +524,7 @@ const Engine = (() => {
     const t = r.t, [lab, c] = LABEL[r.state];
     let res = "";
     if (isDone(r)) res = `<b class="${cls(r.pl)}">${sgn(r.pl)} (${pct(r.pl / r.cost * 100)})</b> · 평균 ${num(r.avg)}원에 ${r.qty}주 → ${r.exits.map((e) => `${md(e.d)} ${num(e.price)}×${e.qty} ${e.why}`).join(", ")}`;
-    else if (r.state === "hold") { const u = r.realized + (r.last - r.avg) * r.remain; res = `평가 <b class="${cls(u)}">${sgn(u)}</b> · 평균 ${num(r.avg)}원 ${r.qty}주 체결${r.exits.length ? `, ${r.qty - r.remain}주 매도` : ""} · 남은 ${r.remain}주 ${r.why ? "· " + r.why : ""}`; }
+    else if (r.state === "hold") { const u = r.realized + (r.last - r.avg) * r.remain; res = `평가 <b class="${cls(u)}">${sgn(u)} (${pct(u / r.cost * 100)})</b> · 지금가 ${num(r.last)}원 · 평단 ${num(r.avg)}원 ${r.qty}주 체결${r.exits.length ? `, ${r.qty - r.remain}주 매도` : ""} · 남은 ${r.remain}주 ${r.why ? "· " + r.why : ""}`; }
     else if (r.state === "miss") res = r.why;
     else res = planText(t);
     return `<div class="journal" style="border-top:1px solid var(--line);padding:10px 0">
@@ -567,7 +567,9 @@ const Engine = (() => {
     $("journal").innerHTML = xs.length ? `<tr><th>날짜</th><th>종목</th><th>결과</th><th style="text-align:right">손익</th><th>한 줄 일지 / 복기</th></tr>` + xs.map((r) => {
       const t = r.t, [lab, c] = LABEL[r.state];
       const pl = isDone(r) ? r.pl : r.state === "hold" ? r.realized + (r.last - r.avg) * r.remain : null;
-      return `<tr><td>${md(t.date)}</td><td><b>${esc(nm(t.code))}</b><br><small class="note">${t.buys.length}번 나눠 매수 · ${t.buys.reduce((s, b) => s + b.qty, 0)}주</small></td><td><span class="st ${c}">${lab}</span>${r.prov ? `<br><span class="st prov">잠정 ${esc(r.prov)}</span>` : ""}</td><td class="n ${pl == null ? "flat" : cls(pl)}">${pl == null ? "–" : sgn(pl)}${r.state === "hold" ? "<br><small class=note>평가</small>" : ""}</td><td>${esc(t.memo)}${t.review ? `<br><small class="note">복기: ${esc(t.review)}</small>` : ""}</td></tr>`;
+      const rate = pl != null && r.cost ? pl / r.cost * 100 : null;
+      const how = r.fills && r.fills.length ? `평단 ${num(r.avg)}원 · ${r.state === "hold" ? `${r.remain}주 보유` : `${r.qty}주`}` : `${t.buys.length}번 나눠 매수 · ${t.buys.reduce((s, b) => s + b.qty, 0)}주`;
+      return `<tr><td>${md(t.date)}</td><td><b>${esc(nm(t.code))}</b><br><small class="note">${how}</small></td><td><span class="st ${c}">${lab}</span>${r.prov ? `<br><span class="st prov">잠정 ${esc(r.prov)}</span>` : ""}</td><td class="n ${pl == null ? "flat" : cls(pl)}">${pl == null ? "–" : `${sgn(pl)}<br><b>${pct(rate)}</b>`}${r.state === "hold" ? `<br><small class=note>지금가 ${num(r.last)}원 기준</small>` : ""}</td><td>${esc(t.memo)}${t.review ? `<br><small class="note">복기: ${esc(t.review)}</small>` : ""}</td></tr>`;
     }).join("") : `<tr><td class="flat" style="padding:16px 6px">아직 기록이 없어요. 위에서 첫 계획을 세워보세요.</td></tr>`;
   }
 
