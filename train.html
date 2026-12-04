@@ -132,6 +132,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
         <li>장 중에 추가된 종목(예: "14:00 추가")은 그날 추가 시각 이후의 고가·저가로만 채점해요.</li>
         <li>시장가: "오늘 종가에 사기/팔기"는 그날 20:00 종가로, "내일 시가에 사기/팔기"는 다음 거래일 08:00 시초가로 체결돼요. 주문할 때는 전일 종가로 어림해서 현금을 묶어둬요.</li>
         <li>잠정 체결: 장중에 돈길이 중간 가격을 올리면 그때까지의 고가·저가로 먼저 체결을 보여줘요("잠정 12:20"). 저녁 8시 이후 최종 가격이 들어오면 확정되고, 확정된 것만 성적에 들어가요.</li>
+        <li>추가 매수: 오늘 계획에 "+ 추가 매수"로 매수 칸을 더할 수 있어요(최대 6칸). 지정가는 오늘 지금까지 저가보다 낮아야 하고(이미 지나간 가격은 체결로 안 쳐요), 추가로 산 수량은 매도 칸에 없으면 그대로 들고 가요.</li>
         <li>수수료·세금은 빼고 계산해요.</li>
       </ul>
     </details>
@@ -533,12 +534,43 @@ const Engine = (() => {
       ${t.review ? `<div>🔁 복기: ${esc(t.review)}</div>` : ""}
       ${(isDone(r) || r.state === "miss") && !t.review ? `<div class="review"><input data-review="${t.id}" maxlength="80" placeholder="결과 보고 한 줄 복기 (원칙 지켰나요?)"><button class="btn sm" data-save="${t.id}" type="button">저장</button></div>` : ""}
       ${r.state === "hold" && !t.closeAfter && !t.closeAt ? `<div class="mini"><button class="btn sm" data-edit="${t.id}" type="button">다음 날부터 매도·손절 바꾸기</button>${canOrder(day) && !(D.stocks[t.code] && D.stocks[t.code].candles && D.stocks[t.code].candles[day.date]) ? `<button class="btn sm" data-closeat="${t.id}" type="button">오늘 종가에 정리</button>` : ""}<button class="btn sm" data-close="${t.id}" type="button">다음 날 시가에 정리</button></div>` : ""}
+      ${(r.state === "wait" || r.state === "hold") && canOrder(day) && t.date === day.date && t.buys.length < 6 ? `<div class="mini"><button class="btn sm" data-addbuy="${t.id}" type="button">+ 추가 매수</button></div>` : ""}
       ${r.state === "wait" && canOrder(day) && t.date === day.date ? `<div class="mini"><button class="btn sm" data-cancel="${t.id}" type="button">계획 취소</button></div>` : ""}
     </div>`;
   }
   function bindRowActions() {
     const find = (id) => S.trades.find((t) => t.id === id);
     document.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => { const v = document.querySelector(`[data-review="${b.dataset.save}"]`).value.trim(); if (v) { find(b.dataset.save).review = v; save(); render(); } }));
+    // 추가 매수: 오늘 계획에 매수 칸을 하나씩 더함. 이미 지나간 가격으로 체결되지 않게, 지정가는 지금까지의 저가(잠정)보다 낮아야 함
+    document.querySelectorAll("[data-addbuy]").forEach((b) => b.addEventListener("click", () => {
+      const t = find(b.dataset.addbuy); if (!t.buys) Object.assign(t, Engine.norm(t));
+      const pk = pickOf(t.date, t.code) || {}, L = liveOf(t.code), lowNow = L && L.d === t.date ? (L.after && pk.addedAt ? L.after[2] : L.ohlc[2]) : null;
+      const sup = (pk.supports || []).filter((v) => !lowNow || v < lowNow).sort((a, z) => z - a);
+      const box = b.parentElement;
+      box.innerHTML = `<div style="width:100%">
+        <div class="chips">${sup.map((v) => `<button type="button" class="chip s" data-ap="${v}">지지 ${num(v)}</button>`).join("")}<button type="button" class="chip m" data-at="close">오늘 종가에 사기</button><button type="button" class="chip m" data-at="open">내일 시가에 사기</button></div>
+        <div class="leg" style="margin-top:8px"><span class="legno">추가</span><input class="lp" inputmode="numeric" placeholder="매수가"><input class="lq" inputmode="numeric" placeholder="수량(주)" value="${t.buys[t.buys.length - 1].qty || 10}"><button type="button" class="x" aria-label="추가 매수 넣기" style="font-size:15px;font-weight:900;color:var(--up)">넣기</button></div>
+        <div class="note">${lowNow ? `오늘 지금까지 저가 ${num(lowNow)}원(잠정 ${esc(L.at)}). 그보다 낮은 가격만 지정가로 추가할 수 있어요.` : "지정가나 시장가로 한 칸씩 추가해요."}</div>
+        <div class="msg" style="min-height:0"></div></div>`;
+      let mtype = null;
+      const lp = box.querySelector(".lp"), lq = box.querySelector(".lq"), msg = box.querySelector(".msg");
+      box.querySelectorAll("[data-ap]").forEach((c) => c.addEventListener("click", () => { mtype = null; lp.readOnly = false; lp.value = num(+c.dataset.ap); }));
+      box.querySelectorAll("[data-at]").forEach((c) => c.addEventListener("click", () => { mtype = c.dataset.at; lp.readOnly = true; lp.value = MKT[mtype] + " (시장가)"; }));
+      lp.addEventListener("input", () => { if (mtype) { mtype = null; lp.readOnly = false; } });
+      box.querySelector(".x").addEventListener("click", () => {
+        const say = (m) => { msg.textContent = m; msg.className = "msg down"; };
+        const q = toNum(lq.value), price = mtype ? null : toNum(lp.value);
+        if (!canOrder(day)) return say("주문 시간이 지났어요.");
+        if (!q) return say("수량을 넣어주세요.");
+        if (!mtype && !price) return say("가격을 넣거나 시장가 버튼을 눌러주세요.");
+        if (price && lowNow && price >= lowNow) return say(`지금까지 저가 ${num(lowNow)}원보다 낮은 가격만 추가할 수 있어요. (이미 지나간 가격은 체결로 안 쳐요)`);
+        if (price && t.stop && price <= t.stop) return say(`손절가 ${num(t.stop)}원보다 낮은 매수는 안 돼요.`);
+        const est = pk.prev || (Engine.candlesOf(D, t.code).filter((c) => c.d < t.date).pop() || {}).c || null;
+        const leg = mtype ? {type: mtype, price: null, qty: q, est, at: kstNow().slice(11)} : {price, qty: q, at: kstNow().slice(11)};
+        if ((price || est || 0) * q > account(results()).cash) return say("가상 현금이 모자라요. 수량을 줄여보세요.");
+        t.buys.push(leg); save(); render();
+      });
+    }));
     document.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => { S.trades = S.trades.filter((t) => t.id !== b.dataset.cancel); save(); render(); }));
     document.querySelectorAll("[data-closeat]").forEach((b) => b.addEventListener("click", () => { const t = find(b.dataset.closeat); t.closeAt = day.date; save(); render(); }));
     document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { const t = find(b.dataset.close); t.closeAfter = lastDateOf(t.code); save(); render(); }));
