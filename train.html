@@ -46,6 +46,10 @@ section{margin-top:34px}
 .chip{font-size:13px;font-weight:900;padding:3px 10px;border-radius:999px;border:1px solid}
 .chip.s{color:var(--down);border-color:var(--down)}
 .chip.r{color:var(--up);border-color:var(--up)}
+button.chip{background:transparent;font-family:inherit;cursor:pointer;min-height:32px}
+.chip.s.on{background:var(--down);color:#fff}.chip.r.on{background:var(--up);color:#fff}
+.chip.k{color:var(--sub);border-color:var(--line)}.chip.k.on{background:var(--sub);color:#0B0B0C}
+.hint{font-size:13px;color:var(--gold);margin:8px 0 0}
 .chart{margin-top:12px;background:#0F0F11;border:1px solid var(--line);border-radius:14px;padding:6px}
 .chart svg{width:100%;height:auto;display:block}
 .memo{margin-top:10px;padding:10px 12px;border-left:4px solid var(--gold);background:#1C1B18;border-radius:8px;font-size:15px}
@@ -362,7 +366,8 @@ const Engine = (() => {
       <div class="card">
         <div class="phead"><h3>${esc(nm(p.code))} <small class="note">${p.code}</small></h3><span class="px">${prev ? "전일 종가 " + won(prev) : ""}</span></div>
         ${p.addedAt ? `<p class="note" style="color:var(--gold)">${esc(p.addedAt)}에 추가된 종목이에요. 그날 채점은 ${esc(p.addedAt)} 이후 가격으로만 해요.</p>` : ""}
-        <div class="chips">${sd.map((v) => `<span class="chip s">지지 ${num(v)}</span>`).join("")}${res.map((v) => `<span class="chip r">고비 ${num(v)}</span>`).join("")}</div>
+        <div class="chips">${sd.map((v) => `<button type="button" class="chip s" data-p="${v}" data-k="b">지지 ${num(v)}</button>`).join("")}${res.map((v) => `<button type="button" class="chip r" data-p="${v}" data-k="s">고비 ${num(v)}</button>`).join("")}</div>
+        ${open && !todayPlan ? `<p class="hint">👆 지지를 누르면 매수 칸, 고비를 누르면 매도 칸에 가격이 들어가요. 한 번 더 누르면 빠져요.</p>` : ""}
         <div class="chart">${chart(p.code, lv, prev, mine)}</div>
         ${p.memo ? `<div class="memo">돈길 한마디 · ${esc(p.memo)}</div>` : ""}
       </div>
@@ -379,6 +384,7 @@ const Engine = (() => {
           <button type="button" class="btn sm" id="addSell">+ 매도 칸 추가</button>
           <label for="fStop">여기 깨지면 전량 손절</label>
           <input id="fStop" inputmode="numeric" placeholder="${sd.length > 1 ? num(sd[1]) : ""}">
+          ${sd.length ? `<div class="chips">${sd.map((v) => `<button type="button" class="chip k" data-p="${v}" data-k="x">${num(v)}</button>`).join("")}</div>` : ""}
           <label for="fMemo">한 줄 매매일지 · 왜 여기서 사고 파나요?</label>
           <textarea id="fMemo" maxlength="80" placeholder="예: 1·2차 지지에서 나눠 사고, 첫 고비에서 절반 익절"></textarea>
           <div class="calc" id="calc"></div>
@@ -412,7 +418,26 @@ const Engine = (() => {
     const add = (id, kind) => { const box = $(id), n = box.querySelectorAll(".leg").length; if (n >= 4) return; box.insertAdjacentHTML("beforeend", legRow(kind, n + 1)); wire(); };
     $("addBuy").onclick = () => add("buyLegs", "b");
     $("addSell").onclick = () => add("sellLegs", "s");
+    // 지지·고비 칩을 누르면 가격이 칸에 들어감 (다시 누르면 빠짐). 매수 수량은 직전 칸 수량(없으면 10주)으로 채움
+    let lastQty = 10;
+    document.querySelectorAll("button.chip[data-k]").forEach((c) => c.addEventListener("click", () => {
+      const v = +c.dataset.p, k = c.dataset.k;
+      if (k === "x") { $("fStop").value = toNum($("fStop").value) === v ? "" : num(v); upd(); return; }
+      const id = k === "b" ? "buyLegs" : "sellLegs", box = $(id);
+      const legs = [...box.querySelectorAll(".leg")];
+      const same = legs.find((el) => toNum(el.querySelector(".lp").value) === v);
+      if (same) { same.querySelector(".lp").value = ""; same.querySelector(".lq").value = ""; upd(); return; }
+      let el = legs.find((x) => !toNum(x.querySelector(".lp").value));
+      if (!el) { if (legs.length >= 4) return; add(id, k); el = [...box.querySelectorAll(".leg")].pop(); }
+      el.querySelector(".lp").value = num(v);
+      if (k === "b" && !toNum(el.querySelector(".lq").value)) el.querySelector(".lq").value = lastQty;
+      upd();
+    }));
     function upd() {
+      const legP = (id) => [...document.querySelectorAll(`#${id} .leg`)].map((el) => toNum(el.querySelector(".lp").value)).filter(Boolean);
+      const onB = legP("buyLegs"), onS = legP("sellLegs"), onX = toNum($("fStop").value);
+      document.querySelectorAll("button.chip[data-k]").forEach((c) => { const v = +c.dataset.p, k = c.dataset.k; c.classList.toggle("on", k === "b" ? onB.includes(v) : k === "s" ? onS.includes(v) : onX === v); });
+      const qs = [...document.querySelectorAll("#buyLegs .lq")].map((x) => toNum(x.value)).filter(Boolean); if (qs.length) lastQty = qs[qs.length - 1];
       const P = readPlan(), bs = P.buys.filter((b) => b.qty);
       if (!bs.length) { $("calc").innerHTML = ""; return; }
       const q = bs.reduce((s, b) => s + b.qty, 0), cost = bs.reduce((s, b) => s + b.price * b.qty, 0), avg = cost / q;
