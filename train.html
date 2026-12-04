@@ -114,9 +114,9 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
     <details class="card" style="margin-top:14px">
       <summary>채점은 이렇게 해요</summary>
       <ul class="rules">
-        <li>한 종목은 하루에 계획 1장이에요. 분할 매수(최대 4칸)·분할 매도(최대 4칸, 비중 %)·전량 손절가를 한 번에 세우고 일지도 한 줄만 써요. 성적도 계획 1장을 매매 1번으로 세요.</li>
+        <li>한 종목은 하루에 계획 1장이에요. 분할 매수(최대 4칸)·분할 매도(최대 4칸, 개수)·전량 손절가를 한 번에 세우고 일지도 한 줄만 써요. 성적도 계획 1장을 매매 1번으로 세요.</li>
         <li>매수: 칸마다 따로 봐요. 그날 저가가 그 매수가 이하로 내려오면 체결, 시초가가 더 낮게 시작하면 시초가로 체결. 안 닿은 칸은 그날로 끝나요.</li>
-        <li>매도: 체결된 수량을 매도 칸 비중대로 나눠서, 고가가 그 매도가에 닿은 칸만 팔려요. 손절가: 저가가 닿으면 남은 수량 전부 손절.</li>
+        <li>매도: 칸마다 정한 개수만큼, 고가가 그 매도가에 닿은 칸만 팔려요. 매수가 덜 체결돼서 가진 주식이 모자라면 낮은 매도가 칸부터 가진 만큼만 팔려요. 손절가: 저가가 닿으면 남은 수량 전부 손절.</li>
         <li>매수한 날, 시초가가 이미 매도가 위에서 시작했다면 그 고가는 내가 사기 전에 나온 거라 매도로 치지 않아요.</li>
         <li>하루 안에 매도가와 손절가에 둘 다 닿으면 어느 쪽이 먼저인지 몰라서 손절로 쳐요. 실전은 늘 보수적으로!</li>
         <li>다음 날 시초가가 손절가 아래(갭하락)거나 매도가 위(갭상승)면 시초가로 체결돼요.</li>
@@ -135,7 +135,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
 <script src="train-data.js"></script>
 <script>
 // ===== 채점 엔진 (화면과 분리) =====
-// 계획(plan) = 한 종목·하루 한 건: 분할 매수 buys[{price, qty}], 분할 매도 sells[{price, pct}], 손절 stop(전량), 한 줄 일지 memo
+// 계획(plan) = 한 종목·하루 한 건: 분할 매수 buys[{price, qty}], 분할 매도 sells[{price, qty}] (예전 기록은 {price, pct}), 손절 stop(전량), 한 줄 일지 memo
 const Engine = (() => {
   const candlesOf = (D, code) => {
     const c = (D.stocks[code] && D.stocks[code].candles) || {};
@@ -153,7 +153,8 @@ const Engine = (() => {
     (t.mods || []).forEach((m, i) => { if (m.from <= d) r = {sells: m.sells || [], stop: m.stop || null, k: i + 1}; });
     return r;
   };
-  const alloc = (q, sells) => {   // 남은 수량을 매도 칸 비중대로 나눔 (마지막 칸이 나머지)
+  const alloc = (q, sells) => {   // 매도 칸별 수량 (개수로 정했으면 그대로, 예전 % 기록은 비중대로 나눔)
+    if (sells.length && sells.every((s) => s.qty)) return sells.map((s) => s.qty);   // 개수로 정한 매도: 그대로 (보유보다 많으면 팔 때 남은 만큼만)
     let left = q; return sells.map((s, i) => { const n = i === sells.length - 1 ? left : Math.floor(q * s.pct / 100); left -= n; return n; });
   };
   function evaluate(t0, cs) {
@@ -284,11 +285,11 @@ const Engine = (() => {
       (r.exits || []).forEach((e) => marks.push({d: e.d, p: e.price, k: "S"}));
       if (r.state === "wait") {
         r.t.buys.forEach((b, i) => pend.push({p: b.price, txt: `매수${r.t.buys.length > 1 ? i + 1 : ""} ${b.qty}주`, col: "#FF4D5E"}));
-        r.t.sells.forEach((s, i) => pend.push({p: s.price, txt: `매도${r.t.sells.length > 1 ? i + 1 : ""} ${s.pct}%`, col: "#F2C14E"}));
+        r.t.sells.forEach((s, i) => pend.push({p: s.price, txt: `매도${r.t.sells.length > 1 ? i + 1 : ""} ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
         if (r.t.stop) pend.push({p: r.t.stop, txt: "손절", col: "#5C9DFF"});
       }
       if (r.state === "hold") {
-        r.openSells.forEach((s, i) => pend.push({p: s.price, txt: `매도 ${s.pct}%`, col: "#F2C14E"}));
+        r.openSells.forEach((s, i) => pend.push({p: s.price, txt: `매도 ${s.qty ? s.qty + "주" : s.pct + "%"}`, col: "#F2C14E"}));
         if (r.stop) pend.push({p: r.stop, txt: "손절", col: "#5C9DFF"});
       }
     });
@@ -339,7 +340,7 @@ const Engine = (() => {
   const legRow = (kind, i, a = "", b = "") => `<div class="leg" data-kind="${kind}">
       <span class="legno">${i}차</span>
       <input class="lp" inputmode="numeric" placeholder="${kind === "b" ? "매수가" : "매도가"}" value="${a}" aria-label="${i}차 ${kind === "b" ? "매수가" : "매도가"}">
-      <input class="lq" inputmode="numeric" placeholder="${kind === "b" ? "수량(주)" : "비중 %"}" value="${b}" aria-label="${i}차 ${kind === "b" ? "수량" : "비중"}">
+      <input class="lq" inputmode="numeric" placeholder="${kind === "b" ? "수량(주)" : "개수(주)"}" value="${b}" aria-label="${i}차 ${kind === "b" ? "수량" : "개수"}">
       <button type="button" class="x" aria-label="${i}차 칸 지우기">×</button></div>`;
   function renderPick(rs) {
     if (!day) { $("pick").innerHTML = `<div class="lock" style="margin-top:14px">첫 돈길 종목은 아침에 올라와요. 조금만 기다려주세요!</div>`; return; }
@@ -373,7 +374,7 @@ const Engine = (() => {
           <label>분할 매수 · 가격과 수량</label>
           <div id="buyLegs">${legRow("b", 1, "", "")}${legRow("b", 2, "", "")}</div>
           <button type="button" class="btn sm" id="addBuy">+ 매수 칸 추가</button>
-          <label>분할 매도 · 가격과 비중 (비중 비우면 똑같이 나눠요)</label>
+          <label>분할 매도 · 가격과 개수 (개수 비우면 산 수량을 똑같이 나눠요)</label>
           <div id="sellLegs">${legRow("s", 1, "", "")}${legRow("s", 2, "", "")}</div>
           <button type="button" class="btn sm" id="addSell">+ 매도 칸 추가</button>
           <label for="fStop">여기 깨지면 전량 손절</label>
@@ -397,8 +398,9 @@ const Engine = (() => {
   }
   function readPlan() {
     const buys = readLegs("buyLegs").map((x) => ({price: x.a, qty: x.b}));
-    let sells = readLegs("sellLegs").map((x) => ({price: x.a, pct: x.b}));
-    if (sells.length && sells.every((s) => !s.pct)) { const base = Math.floor(100 / sells.length); sells = sells.map((s, i) => ({...s, pct: i === sells.length - 1 ? 100 - base * (sells.length - 1) : base})); }
+    let sells = readLegs("sellLegs").map((x) => ({price: x.a, qty: x.b}));
+    const total = buys.reduce((s, b) => s + (b.qty || 0), 0);
+    if (sells.length && total && sells.every((s) => !s.qty)) { const base = Math.floor(total / sells.length); sells = sells.map((s, i) => ({...s, qty: i === sells.length - 1 ? total - base * (sells.length - 1) : base})); }   // 개수 비우면 산 수량을 똑같이 나눔
     return {buys, sells, stop: toNum($("fStop").value), memo: $("fMemo").value.trim()};
   }
   function bindForm(p) {
@@ -415,10 +417,10 @@ const Engine = (() => {
       if (!bs.length) { $("calc").innerHTML = ""; return; }
       const q = bs.reduce((s, b) => s + b.qty, 0), cost = bs.reduce((s, b) => s + b.price * b.qty, 0), avg = cost / q;
       let t = `다 사면 <b>${num(q)}주 · ${won(cost)}</b> (평균 ${won(avg)}) · 쓸 수 있는 현금 ${won(account(results()).cash)}`;
-      const sumPct = P.sells.reduce((s, x) => s + (x.pct || 0), 0);
-      if (P.sells.length && sumPct === 100) { const out = P.sells.reduce((s, x) => s + x.price * x.pct / 100, 0) * q; t += `<br>매도가 다 닿으면 <b class="up">${sgn(out - cost)} (${pct((out / cost - 1) * 100)})</b>`; }
+      const sq = P.sells.reduce((s, x) => s + (x.qty || 0), 0), ok = P.sells.length && P.sells.every((x) => x.qty) && sq <= q;
+      if (ok) { const out = P.sells.reduce((s, x) => s + x.price * x.qty, 0); t += `<br>매도가 다 닿으면 <b class="up">${sgn(out - avg * sq)} (${pct((out / (avg * sq) - 1) * 100)})</b>${sq < q ? ` · ${q - sq}주는 남겨둠` : ""}`; }
       if (P.stop) t += ` · 손절되면 <b class="down">${sgn((P.stop - avg) * q)} (${pct((P.stop / avg - 1) * 100)})</b>`;
-      if (P.sells.length && sumPct === 100 && P.stop && avg > P.stop) { const tgt = P.sells.reduce((s, x) => s + x.price * x.pct / 100, 0); t += ` · 손익비 <b>${((tgt - avg) / (avg - P.stop)).toFixed(1)} : 1</b>`; }
+      if (ok && P.stop && avg > P.stop) { const tgt = P.sells.reduce((s, x) => s + x.price * x.qty, 0) / sq; t += ` · 손익비 <b>${((tgt - avg) / (avg - P.stop)).toFixed(1)} : 1</b>`; }
       $("calc").innerHTML = t;
     }
     wire();
@@ -432,7 +434,8 @@ const Engine = (() => {
       if (!P.sells.length && !P.stop) return say("매도가나 손절가 중 하나는 정해두세요. 그게 원칙의 시작이에요.", false);
       const maxB = Math.max(...P.buys.map((b) => b.price)), minB = Math.min(...P.buys.map((b) => b.price));
       if (P.sells.some((s) => s.price <= maxB)) return say("매도가는 가장 높은 매수가보다 높아야 해요.", false);
-      if (P.sells.length && P.sells.reduce((s, x) => s + (x.pct || 0), 0) !== 100) return say("매도 비중 합이 100%가 되게 맞춰주세요. (비우면 똑같이 나눠요)", false);
+      if (P.sells.some((x) => !x.qty)) return say("매도 칸마다 개수를 넣거나, 전부 비워두세요. (비우면 산 수량을 똑같이 나눠요)", false);
+      if (P.sells.reduce((s, x) => s + x.qty, 0) > P.buys.reduce((s, b) => s + b.qty, 0)) return say("매도 개수 합이 매수 수량보다 많아요.", false);
       if (P.stop && P.stop >= minB) return say("손절가는 가장 낮은 매수가보다 낮아야 해요.", false);
       if (!P.memo) return say("한 줄 매매일지를 적어주세요. 왜 여기서 사는지가 제일 중요해요.", false);
       const cost = P.buys.reduce((s, b) => s + b.price * b.qty, 0);
@@ -445,7 +448,7 @@ const Engine = (() => {
   }
 
   const LABEL = {wait: ["체결 대기", "wait"], miss: ["미체결", "miss"], hold: ["보유 중", "hold"], win: ["익절", "win"], loss: ["손절", "loss"], even: ["본전", "wait"]};
-  const planText = (t) => `매수 ${t.buys.map((b) => `${num(b.price)}×${b.qty}`).join(" / ")}${t.sells.length ? ` · 매도 ${t.sells.map((s) => `${num(s.price)}(${s.pct}%)`).join(" / ")}` : ""} · 손절 ${t.stop ? num(t.stop) : "–"}`;
+  const planText = (t) => `매수 ${t.buys.map((b) => `${num(b.price)}×${b.qty}`).join(" / ")}${t.sells.length ? ` · 매도 ${t.sells.map((s) => (s.qty ? `${num(s.price)}×${s.qty}` : `${num(s.price)}(${s.pct}%)`)).join(" / ")}` : ""} · 손절 ${t.stop ? num(t.stop) : "–"}`;
   function row(r) {
     const t = r.t, [lab, c] = LABEL[r.state];
     let res = "";
