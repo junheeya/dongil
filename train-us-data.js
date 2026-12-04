@@ -6,7 +6,21 @@
 window.TRAIN_DATA_US = {
   sample: false,
   seed: 10000,
-  updated: "",
-  stocks: {},
-  days: []
+  updated: "2026-12-04 21:45",
+  stocks: {
+    "ANT": { name: "앤트로픽", toss: "NAS2611011001", candles: {} },
+    "NVDA": { name: "엔비디아", toss: "US19990122001", candles: {} },
+    "SNDK": { name: "샌디스크", toss: "NAS0250224006", candles: {} }
+  },
+  days: [
+    {
+      date: "2026-12-04",
+      note: "",
+      picks: [
+        { code: "ANT", prev: 121.04, levels: [122.7, 123.4, 125.2, 129, 131, 133], supports: [115.52, 110.23, 105.06, 100.82, 93.88, 87.44, 82.94, 79.07, 76.09], memo: "" },
+        { code: "NVDA", prev: 150.57, levels: [149, 153, 155, 156.5, 157.5, 159.9, 163, 165, 168, 170, 171], supports: [148.71, 142.94, 120.8], memo: "" },
+        { code: "SNDK", prev: 101.12, levels: [101.6, 102.6, 104.8, 105.9, 110.6, 114, 117, 120, 123], supports: [97.03, 87, 78.01], memo: "" }
+      ]
+    }
+  ]
 };
