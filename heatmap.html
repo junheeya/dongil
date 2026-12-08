@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>돈길 미장 히트맵</title>
+<meta property="og:title" content="돈길 미장 히트맵">
+<meta property="og:description" content="미국 시총 상위 100 종목, 오늘 누가 오르고 누가 빠졌나 한눈에">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 돈길 일타강사, 시장을 한 장으로.
+   IDEA: 시총만큼 큰 칸, 등락만큼 짙은 색.
+   COLOUR and TYPE: 먹색 + 골드. 상승 초록 / 하락 빨강(미국식). Black Han Sans 티커 + Noto Sans KR.
+   LAYOUT: 상단 바 → 제목·요약 → 섹터 칩 → 히트맵 → 상승·하락 TOP. */
+:root{color-scheme:dark;--bg:#0B0B0C;--ink:#F6F1E4;--sub:#C2BBAB;--line:#2E2B25;--panel:#151517;--gold:#F2C14E;--up:#30CC5A;--dn:#F63538}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;word-break:keep-all;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.top{background:var(--gold);color:#0B0B0C;padding:10px max(5vw,16px);font-weight:900;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.wrap{max-width:1400px;margin:0 auto;padding:0 max(3vw,16px)}
+h1{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:clamp(36px,5.6vw,60px);line-height:1.05;margin:26px 0 6px}
+h1 em{font-style:normal;color:var(--gold)}
+.upd{color:var(--sub);margin:0 0 16px}
+.sum{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.pill{background:var(--panel);border:2px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:900}
+.pill .u{color:var(--up)}.pill .d{color:var(--dn)}
+.secs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.sec{border:0;border-radius:10px;padding:6px 12px;font:inherit;font-weight:700;font-size:14px;color:#fff;cursor:pointer;min-height:36px}
+.sec.on{outline:3px solid var(--gold);outline-offset:1px}
+.sec b{font-weight:900;margin-left:6px}
+#map{position:relative;width:100%;background:#262931;border-radius:10px;overflow:hidden;user-select:none}
+.sbox{position:absolute;border:2px solid #0B0B0C}
+.sname{position:absolute;left:0;right:0;top:0;height:18px;padding:0 6px;font-size:12px;font-weight:900;color:#fff;background:#0B0B0C;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px;letter-spacing:.02em}
+.cell{position:absolute;border:1px solid #262931;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;overflow:hidden;cursor:pointer;line-height:1.05;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.cell .t{font-family:"Black Han Sans",sans-serif;font-weight:400;white-space:nowrap}
+.cell .c{font-weight:700;white-space:nowrap;margin-top:.15em}
+.cell:hover{outline:2px solid #fff;outline-offset:-2px;z-index:2}
+.dim .cell{opacity:.25}.dim .cell.hl{opacity:1}
+#tip{position:fixed;z-index:10;pointer-events:none;background:#0B0B0C;border:2px solid var(--gold);border-radius:12px;padding:10px 14px;font-size:14px;display:none;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#tip b{font-size:18px}
+.scale{display:flex;align-items:center;gap:0;margin:10px 0 0;font-size:12px;font-weight:700}
+.scale span{flex:1;text-align:center;padding:4px 0;color:#fff}
+.lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:24px 0 40px}
+@media(max-width:720px){.lists{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:18px 20px}
+.card h2{margin:0 0 8px;font-size:20px;font-weight:900}
+.row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.row .nm{color:var(--sub);font-size:14px;margin-left:6px}
+.row .v{font-weight:900;white-space:nowrap}
+.note{color:var(--sub);font-size:14px;margin:0 0 40px}
+</style>
+</head>
+<body>
+<div class="top"><a href="./">← 돈길과 투자 여행 홈</a><a href="fear.html">공포탐욕지수 →</a></div>
+<main class="wrap">
+  <h1>돈길 <em>미장 히트맵</em></h1>
+  <p class="upd" id="upd">불러오는 중…</p>
+  <div class="sum" id="sum"></div>
+  <div class="secs" id="secs" aria-label="섹터 강조"></div>
+  <div id="map" role="img" aria-label="미국 시가총액 상위 100 종목 등락률 히트맵"></div>
+  <div class="scale" id="scale"></div>
+  <div class="lists">
+    <div class="card"><h2 style="color:var(--up)">▲ 많이 오른 종목</h2><div id="ups"></div></div>
+    <div class="card"><h2 style="color:var(--dn)">▼ 많이 빠진 종목</h2><div id="dns"></div></div>
+  </div>
+  <p class="note">칸 크기 = 시가총액, 색 = 전일 대비 등락률(정규장 종가 기준). 칸을 누르거나 마우스를 올리면 자세히 보여요. 투자 권유가 아닌 참고용 자료예요.</p>
+</main>
+<div id="tip"></div>
+<script src="heatmap-data.js"></script>
+<script>
+(function(){
+const D = window.HEATMAP_DATA;
+const map = document.getElementById('map'), tip = document.getElementById('tip');
+if(!D || !D.items){document.getElementById('upd').textContent='데이터를 불러오지 못했어요.';return;}
+const items = D.items.map(a=>({t:a[0],n:a[1],s:a[2],m:a[3],p:a[4],c:a[5]}));
+const fmtPct = c => (c>0?'+':'')+c.toFixed(2)+'%';
+const fmtCap = m => m>=1000 ? '$'+(m/1000).toFixed(2)+'조' : '$'+Math.round(m)+'0억';
+
+// Finviz식 색: -3% 이하 진한 빨강 ~ 0 회색 ~ +3% 이상 진한 초록
+function color(c){
+  const stops = [[-3,[246,53,56]],[-2,[191,64,69]],[-1,[139,68,78]],[0,[65,69,84]],[1,[53,118,78]],[2,[47,158,79]],[3,[48,204,90]]];
+  if(c<=-3) return 'rgb(246,53,56)'; if(c>=3) return 'rgb(48,204,90)';
+  for(let i=0;i<stops.length-1;i++){const [a,ca]=stops[i],[b,cb]=stops[i+1];
+    if(c>=a&&c<=b){const k=(c-a)/(b-a);return 'rgb('+ca.map((v,j)=>Math.round(v+(cb[j]-v)*k)).join(',')+')';}}
+  return 'rgb(65,69,84)';
+}
+
+// 섹터 묶기
+const secMap = {};
+items.forEach(it=>{(secMap[it.s] ||= {name:it.s,items:[],m:0}).items.push(it); secMap[it.s].m+=it.m;});
+const secs = Object.values(secMap).sort((a,b)=>b.m-a.m);
+secs.forEach(s=>{s.items.sort((a,b)=>b.m-a.m); s.c = s.items.reduce((x,i)=>x+i.c*i.m,0)/s.m;});
+
+// squarified treemap
+function squarify(nodes, x, y, w, h){
+  const total = nodes.reduce((a,n)=>a+n.m,0), out=[];
+  if(!total) return out;
+  const scale = (w*h)/total;
+  let rest = nodes.map(n=>({n,a:n.m*scale}));
+  let rx=x, ry=y, rw=w, rh=h;
+  while(rest.length){
+    const side = Math.min(rw,rh); let row=[], best=Infinity;
+    while(rest.length){
+      const cand = row.concat([rest[0]]), s = cand.reduce((a,r)=>a+r.a,0);
+      const mx=Math.max(...cand.map(r=>r.a)), mn=Math.min(...cand.map(r=>r.a));
+      const worst=Math.max(side*side*mx/(s*s), (s*s)/(side*side*mn));
+      if(worst<=best){row=cand;best=worst;rest.shift();} else break;
+    }
+    const s = row.reduce((a,r)=>a+r.a,0);
+    if(rw>=rh){const cw=s/rh; let cy=ry; row.forEach(r=>{const ch=r.a/cw; out.push({n:r.n,x:rx,y:cy,w:cw,h:ch}); cy+=ch;}); rx+=cw; rw-=cw;}
+    else{const ch=s/rw; let cx=rx; row.forEach(r=>{const cw=r.a/ch; out.push({n:r.n,x:cx,y:ry,w:cw,h:ch}); cx+=cw;}); ry+=ch; rh-=ch;}
+  }
+  return out;
+}
+
+let active = null;
+function draw(){
+  const W = map.clientWidth;
+  const H = W<600 ? Math.round(W*1.7) : W<1000 ? Math.round(W*0.8) : Math.round(W*0.56);
+  map.style.height = H+'px'; map.innerHTML='';
+  map.classList.toggle('dim', !!active);
+  squarify(secs,0,0,W,H).forEach(sb=>{
+    const s=sb.n, box=document.createElement('div');
+    box.className='sbox'; Object.assign(box.style,{left:sb.x+'px',top:sb.y+'px',width:sb.w+'px',height:sb.h+'px'});
+    const head = sb.h>40 && sb.w>50 ? 18 : 0;
+    if(head){const nm=document.createElement('div'); nm.className='sname'; nm.textContent=s.name+'  '+fmtPct(s.c); box.appendChild(nm);}
+    map.appendChild(box);
+    squarify(s.items,0,head,sb.w-4,sb.h-4-head).forEach(r=>{
+      const it=r.n, el=document.createElement('div');
+      el.className='cell'+(active===it.s?' hl':'');
+      Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',background:color(it.c)});
+      const side=Math.min(r.w,r.h*1.6);
+      const fs=Math.max(0,Math.min(64, side/(Math.max(it.t.length,3)*0.62)));
+      if(fs>=9 && r.h>=16){
+        const t=document.createElement('div'); t.className='t'; t.style.fontSize=fs+'px'; t.textContent=it.t; el.appendChild(t);
+        if(r.h>=28){const c=document.createElement('div'); c.className='c'; c.style.fontSize=Math.max(10,fs*0.5)+'px'; c.textContent=fmtPct(it.c); el.appendChild(c);}
+      }
+      box.appendChild(el);
+      const t=el.querySelector('.t');
+      if(t){const k=(r.w-6)/t.scrollWidth;
+        if(k<1){const nf=parseFloat(t.style.fontSize)*k;
+          if(nf<9){el.innerHTML='';} else {t.style.fontSize=nf+'px'; const c=el.querySelector('.c'); if(c){c.style.fontSize=Math.max(9,Math.min(parseFloat(c.style.fontSize),nf*0.6))+'px'; if(c.scrollWidth>r.w-4) c.remove();}}}
+        const c2=el.querySelector('.c'), t2=el.querySelector('.t');
+        if(t2&&el.scrollHeight>r.h){ if(c2) c2.remove(); if(t2.offsetHeight>r.h){t2.style.fontSize=Math.max(9,r.h*0.8)+'px';} } }
+      el.addEventListener('mousemove',e=>showTip(it,e.clientX,e.clientY));
+      el.addEventListener('mouseleave',()=>tip.style.display='none');
+      el.addEventListener('click',e=>{showTip(it,e.clientX,e.clientY);e.stopPropagation();});
+    });
+  });
+}
+function showTip(it,x,y){
+  tip.innerHTML='<b>'+it.t+'</b> '+it.n+'<br><span style="color:'+(it.c>=0?'var(--up)':'var(--dn)')+';font-weight:900;font-size:20px">'+fmtPct(it.c)+'</span><br>종가 $'+it.p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' · 시총 '+fmtCap(it.m)+'<br><span style="color:var(--sub)">'+it.s+'</span>';
+  tip.style.display='block';
+  const tw=tip.offsetWidth, th=tip.offsetHeight;
+  tip.style.left=Math.max(8,Math.min(innerWidth-tw-8,x+14))+'px';
+  tip.style.top=Math.max(8,Math.min(innerHeight-th-8,y+14))+'px';
+}
+document.addEventListener('click',()=>tip.style.display='none');
+addEventListener('scroll',()=>tip.style.display='none',{passive:true});
+
+// 요약
+const d=new Date(D.date+'T12:00:00');
+document.getElementById('upd').textContent = D.date.replace(/-/g,'.')+' ('+'일월화수목금토'[d.getDay()]+') 미국 정규장 마감 기준 · 업데이트 '+D.updated+' · 출처 '+D.source;
+const up=items.filter(i=>i.c>0).length, dn=items.filter(i=>i.c<0).length;
+const tot=items.reduce((a,i)=>a+i.m,0), avg=items.reduce((a,i)=>a+i.c*i.m,0)/tot;
+document.getElementById('sum').innerHTML =
+  '<span class="pill">상승 <span class="u">'+up+'</span> · 하락 <span class="d">'+dn+'</span></span>'+
+  '<span class="pill">시총 가중 평균 <span class="'+(avg>=0?'u':'d')+'">'+fmtPct(avg)+'</span></span>'+
+  '<span class="pill">시총 상위 '+items.length+'종목</span>';
+const sc=document.getElementById('secs');
+secs.forEach(s=>{const b=document.createElement('button'); b.className='sec'; b.style.background=color(s.c);
+  b.innerHTML=s.name+'<b>'+fmtPct(s.c)+'</b>';
+  b.addEventListener('click',e=>{e.stopPropagation(); active = active===s.name?null:s.name; [...sc.children].forEach(x=>x.classList.toggle('on',x===b&&!!active)); draw();});
+  sc.appendChild(b);});
+document.getElementById('scale').innerHTML=[-3,-2,-1,0,1,2,3].map(v=>'<span style="background:'+color(v)+'">'+(v>0?'+':'')+v+'%</span>').join('');
+const sorted=[...items].sort((a,b)=>b.c-a.c);
+const rowH=i=>'<div class="row"><span><b>'+i.t+'</b><span class="nm">'+i.n+'</span></span><span class="v" style="color:'+(i.c>=0?'var(--up)':'var(--dn)')+'">'+fmtPct(i.c)+'</span></div>';
+document.getElementById('ups').innerHTML=sorted.slice(0,5).map(rowH).join('');
+document.getElementById('dns').innerHTML=sorted.slice(-5).reverse().map(rowH).join('');
+
+let rt; addEventListener('resize',()=>{clearTimeout(rt); rt=setTimeout(draw,120);});
+draw();
+})();
+</script>
+</body>
+</html>
