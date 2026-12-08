@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>돈길 세계 시총 순위</title>
+<meta property="og:title" content="돈길 세계 시총 순위">
+<meta property="og:description" content="전 세계 시가총액 TOP 50, 이번 주 누가 올라오고 누가 밀렸나">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 돈길 일타강사, 세계 1등 기업 줄 세우기.
+   IDEA: 순위표 + 시총 막대. 한국 기업은 골드로 짚어줌.
+   COLOUR and TYPE: 먹색 + 골드. 상승 초록 / 하락 빨강(히트맵과 같은 미국식). Black Han Sans 숫자 + Noto Sans KR. */
+:root{color-scheme:dark;--bg:#0B0B0C;--ink:#F6F1E4;--sub:#C2BBAB;--line:#2E2B25;--panel:#151517;--gold:#F2C14E;--up:#30CC5A;--dn:#F63538}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;word-break:keep-all;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+a:focus-visible,button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.top{background:var(--gold);color:#0B0B0C;padding:10px max(5vw,16px);font-weight:900;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.wrap{max-width:1000px;margin:0 auto;padding:0 max(3vw,16px)}
+h1{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:clamp(36px,5.6vw,60px);line-height:1.05;margin:26px 0 6px}
+h1 em{font-style:normal;color:var(--gold)}
+.upd{color:var(--sub);margin:0 0 16px}
+.sum{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.pill{background:var(--panel);border:2px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:900}
+.pill .g{color:var(--gold)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.f{border:2px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:6px 12px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;min-height:40px}
+.f.on{border-color:var(--gold);color:var(--gold)}
+.list{background:var(--panel);border:2px solid var(--line);border-radius:18px;overflow:hidden;margin:0 0 18px}
+.r{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+.r:first-child{border-top:0}
+.r.kr{background:#1C1A12}
+.rk{text-align:center;line-height:1.1}
+.rk b{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:28px;display:block}
+.mv{font-size:12px;font-weight:900;white-space:nowrap}
+.mv.u{color:var(--up)}.mv.d{color:var(--dn)}.mv.s{color:var(--sub)}
+.nm{font-weight:900;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm small{color:var(--sub);font-weight:500;font-size:13px;margin-left:6px}
+.meta{color:var(--sub);font-size:13px}
+.bar{height:8px;border-radius:4px;background:#2A2720;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--gold);border-radius:4px}
+.r.kr .nm{color:var(--gold)}
+.val{text-align:right;white-space:nowrap}
+.cap{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:22px;line-height:1.1}
+.pc{font-weight:900;font-size:14px}
+.u{color:var(--up)}.d{color:var(--dn)}
+.wk{font-size:12px;font-weight:700}
+.note{color:var(--sub);font-size:14px;margin:0 0 40px}
+@media(max-width:520px){.r{grid-template-columns:48px minmax(0,1fr) auto;gap:10px;padding:11px 12px}.rk b{font-size:22px}.cap{font-size:18px}.nm{font-size:15px}.nm small{display:none}}
+</style>
+</head>
+<body>
+<div class="top"><a href="./">← 돈길과 투자 여행 홈</a><a href="heatmap.html">미장 히트맵 →</a></div>
+<main class="wrap">
+  <h1>세계 <em>시총 순위</em> TOP 50</h1>
+  <p class="upd" id="upd">불러오는 중…</p>
+  <div class="sum" id="sum"></div>
+  <div class="filters" id="filters" aria-label="나라별 보기"></div>
+  <div class="list" id="list"></div>
+  <p class="note">시가총액·주가는 달러로 환산한 값이에요. 오늘 등락 = 기준일 하루 등락률, 화살표 = 지난주 대비 순위 변화. 매주 한 번 갱신해요. 투자 권유가 아닌 참고용 자료예요.</p>
+</main>
+<script src="rank-data.js"></script>
+<script>
+(function(){
+const D = window.RANK_DATA;
+if(!D || !D.items){document.getElementById('upd').textContent='데이터를 불러오지 못했어요.';return;}
+const items = D.items.map(a=>({r:a[0],t:a[1],n:a[2],en:a[3],c:a[4],m:a[5],p:a[6],ch:a[7]}));
+const prev = D.prev || {};
+const fmtCap = m => m>=1000 ? '$'+(m/1000).toFixed(2)+'조' : '$'+Math.round(m*10).toLocaleString('en-US')+'억';
+const fmtPct = c => (c>0?'+':'')+c.toFixed(2)+'%';
+const fmtP = p => '$'+p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:p<10?3:2});
+const FLAG = {'미국':'🇺🇸','한국':'🇰🇷','대만':'🇹🇼','중국':'🇨🇳','사우디':'🇸🇦','네덜란드':'🇳🇱','스위스':'🇨🇭','영국':'🇬🇧','일본':'🇯🇵','독일':'🇩🇪','프랑스':'🇫🇷','덴마크':'🇩🇰','인도':'🇮🇳','캐나다':'🇨🇦'};
+const max = Math.max(...items.map(i=>i.m));
+
+const d = new Date(D.date+'T12:00:00');
+document.getElementById('upd').textContent = D.date.replace(/-/g,'.')+' ('+'일월화수목금토'[d.getDay()]+') 기준 · 업데이트 '+D.updated+' · 출처 '+D.source+(D.prevDate?' · 비교 '+D.prevDate.replace(/-/g,'.'):'');
+
+const kr = items.filter(i=>i.c==='한국');
+const top50 = items.reduce((a,i)=>a+i.m,0);
+document.getElementById('sum').innerHTML =
+  (D.total?'<span class="pill">전 세계 상장사 시총 <span class="g">$'+D.total.toFixed(1)+'조</span></span>':'')+
+  '<span class="pill">TOP 50 합계 <span class="g">'+fmtCap(top50)+'</span></span>'+
+  (kr.length?'<span class="pill">🇰🇷 한국 기업 '+kr.map(i=>i.n+' '+i.r+'위').join(' · ')+'</span>':'');
+
+function mv(i){
+  const p = prev[i.t];
+  if(!Object.keys(prev).length) return '';
+  if(!p) return '<span class="mv u">NEW</span>';
+  const k = p[0]-i.r;
+  return k>0?'<span class="mv u">▲'+k+'</span>':k<0?'<span class="mv d">▼'+(-k)+'</span>':'<span class="mv s">–</span>';
+}
+function wk(i){
+  const p = prev[i.t]; if(!p||!p[1]) return '';
+  const c = (i.m/p[1]-1)*100;
+  return '<div class="wk '+(c>=0?'u':'d')+'">주간 '+fmtPct(c)+'</div>';
+}
+let filt = '전체';
+function draw(){
+  const L = filt==='전체'?items:items.filter(i=>i.c===filt);
+  document.getElementById('list').innerHTML = L.map(i=>
+    '<div class="r'+(i.c==='한국'?' kr':'')+'">'+
+      '<div class="rk"><b>'+i.r+'</b>'+mv(i)+'</div>'+
+      '<div><div class="nm">'+i.n+'<small>'+i.en+'</small></div>'+
+        '<div class="meta">'+(FLAG[i.c]||'')+' '+i.c+' · '+i.t+' · '+fmtP(i.p)+'</div>'+
+        '<div class="bar"><i style="width:'+(i.m/max*100).toFixed(1)+'%"></i></div></div>'+
+      '<div class="val"><div class="cap">'+fmtCap(i.m)+'</div><div class="pc '+(i.ch>0?'u':i.ch<0?'d':'')+'">'+fmtPct(i.ch)+'</div>'+wk(i)+'</div>'+
+    '</div>').join('');
+}
+const cnt = {}; items.forEach(i=>cnt[i.c]=(cnt[i.c]||0)+1);
+const fl = document.getElementById('filters');
+['전체',...Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])].forEach(c=>{
+  const b=document.createElement('button'); b.className='f'+(c==='전체'?' on':'');
+  b.textContent=c==='전체'?'전체 '+items.length:(FLAG[c]||'')+' '+c+' '+cnt[c];
+  b.addEventListener('click',()=>{filt=c;[...fl.children].forEach(x=>x.classList.toggle('on',x===b));draw();});
+  fl.appendChild(b);
+});
+draw();
+})();
+</script>
+</body>
+</html>
