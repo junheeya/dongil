@@ -211,5 +211,6 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
   document.getElementById("quotes").innerHTML = (D.quotes || []).map((q) => `<div class="q"><span>${q.name}</span><b>${q.value}</b><em style="color:${q.chg >= 0 ? "#FF4D5E" : "#5C9DFF"}">${q.chg >= 0 ? "▲" : "▼"} ${Math.abs(q.chg).toFixed(2)}%</em></div>`).join("");
 }
 </script>
+<script data-goatcounter="https://dongil.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
