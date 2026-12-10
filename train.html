@@ -110,6 +110,9 @@ input:focus,textarea:focus{outline:none;border-color:var(--gold)}
 .tbl th{color:var(--sub);font-weight:700;font-size:13px;text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
 .tbl td{padding:10px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 .tbl td.n{text-align:right;white-space:nowrap}
+#journal td:nth-child(2){min-width:7em}
+.rtm{display:none}
+@media(max-width:600px){#journal th:nth-child(5),#journal td:nth-child(5){display:none}.rtm{display:inline}#journal .jm{display:none}.tbl{font-size:14px}.tbl td,.tbl th{padding-left:4px;padding-right:4px}}
 .st{display:inline-block;font-size:12px;font-weight:900;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .st.prov{background:transparent;border:1px dashed var(--gold);color:var(--gold)}
 .st.wait{background:#2E2B25;color:var(--sub)}.st.hold{background:var(--gold);color:#0B0B0C}
@@ -123,6 +126,15 @@ details{margin-top:14px}
 summary{cursor:pointer;font-weight:900}
 .rules li{margin:4px 0;color:var(--sub)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.78);display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:18px}
+.modal-in{background:var(--panel);border:2px solid var(--gold);border-radius:20px;padding:16px;width:100%;max-width:520px;margin:auto 0}
+.modal img,.vgrid img{width:100%;height:auto;display:block;border-radius:14px;margin-top:12px;background:#0F0F11;aspect-ratio:4/5}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
+@media(max-width:760px){.vgrid{grid-template-columns:minmax(0,1fr)}}
+.vcode{font-family:"Black Han Sans",sans-serif;font-size:30px;color:var(--gold);line-height:1.2;word-break:break-all}
+.vlist{margin:6px 0 0;padding-left:18px;color:var(--sub);font-size:14px}
+.warn{margin-top:10px;padding:10px 12px;border:1.5px dashed var(--up);border-radius:12px;color:var(--up);font-weight:700;font-size:14px}
+.okv{margin-top:10px;padding:10px 12px;border:1.5px solid var(--ok);border-radius:12px;color:var(--ok);font-weight:700;font-size:14px}
 footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:26px 0 40px;margin-top:40px}
 </style>
 </head>
@@ -132,6 +144,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
   <h1>돈길 <em>가상매매</em> 훈련장<span class="badge" id="sampleBadge" hidden>예시 데이터</span></h1>
   <nav class="tabs mk" aria-label="시장"><a class="tab" id="mkKR" href="train.html">🇰🇷 국장</a><a class="tab" id="mkUS" href="train.html?m=us">🇺🇸 미장</a></nav>
   <p class="upd" id="upd"></p>
+  <section id="verify" hidden></section>
   <p class="note" id="introNote">돈길 종목 중 하나를 골라 "이 가격에 사고, 이 가격에 판다"를 미리 적어보세요. 저녁 8시 넥스트레이드까지 끝나면 그날 실제 고가·저가로 채점돼요. 돈은 한 푼도 안 들어가요.</p>
   <div class="memo" style="margin-top:12px" id="principle"><b>돈길 원칙</b> · 작은 돈을 잘 굴려야 큰돈도 잘 굴린다. 1,000만 원도 2배로 못 만들면 1억은 소용없어요. 수익은 끌고 가고, 손실은 짧게 자르기!</div>
 
@@ -172,6 +185,17 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
     <div class="mini"><button class="btn sm" id="resetBtn" type="button">기록 전부 지우고 처음부터</button></div>
   </section>
 </main>
+<div class="modal" id="cardModal" hidden role="dialog" aria-modal="true" aria-label="결과 카드">
+  <div class="modal-in">
+    <div class="phead"><h3>결과 카드</h3><button class="btn sm" id="cardClose" type="button">닫기</button></div>
+    <label for="cardNick">카드에 넣을 닉네임 (카톡방 닉네임과 똑같이)</label>
+    <input id="cardNick" maxlength="16" placeholder="예: 돈길러123" autocomplete="off">
+    <img id="cardImg" alt="가상매매 결과 카드">
+    <div class="mini" style="margin-top:10px"><a class="btn sm" id="cardDl" href="#" download>이미지 저장</a><button class="btn sm" id="cardShare" type="button">공유하기</button><button class="btn sm" id="cardCopy" type="button">확인 링크 복사</button></div>
+    <input id="cardLink" readonly style="margin-top:8px;font-size:12px;min-height:36px" aria-label="확인 링크">
+    <p class="note">카톡방에는 이 이미지를 올려요(폰에서는 이미지를 꾹 눌러 저장해도 돼요). 상품 받을 때는 <b>확인 링크</b>도 같이 보내주세요. 링크를 열면 공개 시세로 다시 채점해서 카드 숫자가 진짜인지 보여줘요. 닉네임을 바꾸면 확인 코드도 바뀌어요.</p>
+  </div>
+</div>
 <footer><div class="wrap">돈길 가상매매 훈련장은 실제 돈이 오가지 않는 연습용 모의 기록이에요. 종목과 가격 사다리는 공부용 예시이며 매수·매도 권유가 아닙니다. 기록은 이 기기 브라우저에만 저장돼요. · <a href="https://www.youtube.com/channel/UCgSXOEln2LilXzVY-DXE3bA?sub_confirmation=1" target="_blank" rel="noopener">돈길 유튜브 구독</a></div></footer>
 
 <script>window.MKT_US = /[?&]m=us\b/.test(location.search); document.write('<script src="' + (window.MKT_US ? "train-us-data.js" : "train-data.js") + '"><\/script>');</script>
@@ -333,7 +357,8 @@ const Engine = (() => {
     return {d: L.d, at: kt(L.d, L.live), ohlc: agg(L.bars), after: pk && pk.addedAt ? agg(L.bars.filter((b) => b.t >= pk.addedAt)) : null};
   };
   const withLive = (code, cs) => { const L = liveOf(code); return L ? [...cs, {d: L.d, o: L.ohlc[0], h: L.ohlc[1], l: L.ohlc[2], c: L.ohlc[3], live: L.at}] : cs; };
-  const results = () => S.trades.map((t) => { const ds = daysFor(t.code), r = Engine.evaluate(t, ds), lv = ds.find((x) => x.live && x.d >= t.date); if (lv && r.state !== "wait") r.prov = kt(lv.d, lv.live); return r; });
+  const evalOne = (t) => { const ds = daysFor(t.code), r = Engine.evaluate(t, ds), lv = ds.find((x) => x.live && x.d >= t.date); if (lv && r.state !== "wait" && !(r.exitDate && r.exitDate < lv.d) && !(r.state === "miss" && t.date < lv.d)) r.prov = kt(lv.d, lv.live); return r; };   // 확정된 날에 이미 끝난 매매는 잠정 표시 안 함
+  const results = () => S.trades.map(evalOne);
   const reserve = (t) => t.buys.reduce((s, b) => s + (b.price || b.est || 0) * b.qty, 0);   // 시장가는 전일 종가(est)로 어림해서 묶어둠
 
   function account(rs) {
@@ -650,6 +675,7 @@ const Engine = (() => {
       </table>
       <div class="memo">📝 ${esc(t.memo)}${t.review ? `<br>🔁 복기: ${esc(t.review)}` : ""}</div>
       ${(isDone(r) || r.state === "miss") && !t.review ? `<div class="review"><input data-review="${t.id}" maxlength="80" placeholder="결과 보고 한 줄 복기 (원칙 지켰나요?)"><button class="btn sm" data-save="${t.id}" type="button">저장</button></div>` : ""}
+      ${fills.length ? `<div class="mini"><button class="btn sm" type="button" data-card="${t.id}">📸 결과 카드 만들기 (카톡 인증용)</button></div>` : ""}
     </div>`;
   }
   function bindPlan(r, open, res) {
@@ -766,14 +792,137 @@ const Engine = (() => {
     const F = {all: ["전체", () => true], week: ["이번 주", (t) => monday(t.date) === monday(ref)], month: ["이번 달", (t) => t.date.slice(0, 7) === ref.slice(0, 7)]};
     $("filters").innerHTML = Object.entries(F).map(([k, [l]]) => `<button class="tab" aria-selected="${k === filter}" data-f="${k}">${l}</button>`).join("");
     document.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; render(); }));
-    const xs = rs.filter((r) => F[filter][1](r.t)).sort((a, b) => a.t.date < b.t.date ? 1 : -1);
-    $("journal").innerHTML = xs.length ? `<tr><th>날짜</th><th>종목</th><th>결과</th><th style="text-align:right">손익</th><th>한 줄 일지 / 복기</th></tr>` + xs.map((r) => {
+    const dkey = (r) => isDone(r) ? r.exitDate : r.t.date;
+    const xs = rs.filter((r) => F[filter][1](r.t)).sort((a, b) => dkey(a) < dkey(b) ? 1 : dkey(a) > dkey(b) ? -1 : (a.t.at || "") < (b.t.at || "") ? 1 : -1);
+    $("journal").innerHTML = xs.length ? `<tr><th>날짜</th><th>종목</th><th>결과</th><th style="text-align:right">수익</th><th style="text-align:right">수익률</th></tr>` + xs.map((r) => {
       const t = r.t, [lab, c] = labOf(r);
       const pl = isDone(r) ? r.pl : r.state === "hold" ? r.realized + (r.last - r.avg) * r.remain : null;
-      const rate = pl != null && r.cost ? pl / r.cost * 100 : null;
+      const rate = pl != null && r.cost ? pl / r.cost * 100 : null, k = pl == null ? "flat" : cls(pl);
       const how = r.fills && r.fills.length ? `평단 ${won(r.avg)} · ${r.state === "hold" ? `${r.remain}주 보유` : `${r.qty}주`}` : `${t.buys.length}번 나눠 매수 · ${t.buys.reduce((s, b) => s + b.qty, 0)}주`;
-      return `<tr><td>${md(t.date)}</td><td><b>${esc(nm(t.code))}</b><br><small class="note">${how}</small></td><td><span class="st ${c}">${lab}</span>${r.prov ? `<br><span class="st prov">잠정 ${esc(r.prov)}</span>` : ""}</td><td class="n ${pl == null ? "flat" : cls(pl)}">${pl == null ? "–" : `${sgn(pl)}<br><b>${pct(rate)}</b>`}${r.state === "hold" ? `<br><small class=note>지금가 ${won(r.last)} 기준</small>` : ""}</td><td>${esc(t.memo)}${t.review ? `<br><small class="note">복기: ${esc(t.review)}</small>` : ""}</td></tr>`;
+      const dt = isDone(r) ? `<b>${md(r.exitDate)}</b><br><small class="note">판매</small>` : `<b>${md(t.date)}</b><br><small class="note">${r.state === "hold" ? "매수" : "계획"}</small>`;
+      return `<tr><td>${dt}</td><td><b>${esc(nm(t.code))}</b><br><small class="note">${how}</small>${t.memo ? `<small class="note jm"><br>📝 ${esc(t.memo)}</small>` : ""}${t.review ? `<small class="note jm"><br>🔁 ${esc(t.review)}</small>` : ""}</td><td><span class="st ${c}">${lab}</span>${r.prov ? `<br><span class="st prov">잠정 ${esc(r.prov)}</span>` : ""}${r.fills && r.fills.length ? `<br><button class="btn sm" type="button" data-card="${t.id}" style="margin-top:6px;white-space:nowrap">📸 카드</button>` : ""}</td><td class="n ${k}"><b>${pl == null ? "–" : sgn(pl)}</b>${rate == null ? "" : `<b class="rtm"><br>${pct(rate)}</b>`}${r.state === "hold" ? `<small class="note jm"><br>지금가 ${won(r.last)} 기준</small>` : ""}</td><td class="n ${k}"><b>${rate == null ? "–" : pct(rate)}</b></td></tr>`;
     }).join("") : `<tr><td class="flat" style="padding:16px 6px">아직 기록이 없어요. 위에서 첫 계획을 세워보세요.</td></tr>`;
+  }
+
+  // ----- 결과 카드 (카톡 인증용 이미지) + 확인 링크 -----
+  // 확인 링크(?v=)에는 주문 내용만 담는다. 손익은 링크를 연 쪽에서 공개 시세로 다시 채점하므로 숫자를 고쳐서 올릴 수 없다.
+  const b64e = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64d = (str) => decodeURIComponent(escape(atob(str.replace(/-/g, "+").replace(/_/g, "/"))));
+  const fnv = (str) => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36).toUpperCase().padStart(7, "0").slice(-5); };
+  const packTrade = (t0, nick) => { const t = Engine.norm(t0); return b64e(JSON.stringify({c: t.code, d: t.date, b: t.buys, s: t.sells, x: t.stop || null, a: t.at || null, m: t.mods && t.mods.length ? t.mods : null, ca: t.closeAt || null, cf: t.closeAfter || null, o: t.memo || "", n: nick || ""})); };
+  const unpackTrade = (v) => { const p = JSON.parse(b64d(v)); if (!p.c || !p.d || !Array.isArray(p.b) || !Array.isArray(p.s)) throw new Error("bad"); return {t: {id: "verify", code: String(p.c), date: String(p.d), buys: p.b, sells: p.s, stop: p.x || null, at: p.a || null, mods: p.m || undefined, closeAt: p.ca || undefined, closeAfter: p.cf || undefined, memo: String(p.o || "")}, nick: String(p.n || "").slice(0, 16)}; };
+  const vcodeOf = (t, v) => `${t.code}-${t.date.slice(5).replace("-", "")}-${fnv(v)}`;
+  const linkOf = (v) => `${location.origin}${location.pathname}?${US ? "m=us&" : ""}v=${v}`;
+  const cardInfo = (r) => {
+    const done = isDone(r), sold = r.exits.reduce((a, e) => a + e.qty, 0), proceeds = r.exits.reduce((a, e) => a + e.price * e.qty, 0);
+    const pl = done ? r.pl : r.realized + (r.last - r.avg) * r.remain;
+    return {done, pl, rate: pl / r.cost * 100, avgSell: sold ? proceeds / sold : null, buyDate: r.fills[0].d, endDate: done ? r.exitDate : r.lastDate};
+  };
+  async function drawCard(r, nick, vcode) {
+    try { await Promise.all(['400 90px "Black Han Sans"', '900 40px "Noto Sans KR"', '700 40px "Noto Sans KR"', '500 30px "Noto Sans KR"'].map((f) => document.fonts.load(f, "돈길가상매매0123"))); } catch (e) {}
+    const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d"), I = cardInfo(r), t = r.t;
+    const col = I.pl > 0 ? "#FF4D5E" : I.pl < 0 ? "#5C9DFF" : "#C2BBAB";
+    const F = (w, px, h) => `${w} ${px}px ${h ? '"Black Han Sans"' : '"Noto Sans KR"'}, sans-serif`;
+    const txt = (str, x, yy, font, color, align = "left", maxW) => {
+      g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "alphabetic";
+      let v = String(str); if (maxW) while (g.measureText(v).width > maxW && v.length > 1) v = v.replace(/…$/, "").slice(0, -1) + "…";
+      g.fillText(v, x, yy); return g.measureText(v).width;
+    };
+    const rr = (x, yy, w, h, rad) => { g.beginPath(); g.moveTo(x + rad, yy); g.arcTo(x + w, yy, x + w, yy + h, rad); g.arcTo(x + w, yy + h, x, yy + h, rad); g.arcTo(x, yy + h, x, yy, rad); g.arcTo(x, yy, x + w, yy, rad); g.closePath(); };
+    g.fillStyle = "#0B0B0C"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#F2C14E"; g.fillRect(0, 0, W, 124);
+    txt("돈길 가상매매 훈련장", 60, 84, F(400, 54, 1), "#0B0B0C");
+    txt(US ? "미장 · 달러 계좌" : "국장 · 원화 계좌", W - 60, 80, F(900, 32), "#0B0B0C", "right");
+    txt("모의 연습 기록 · 실제 매매가 아니에요", 60, 190, F(700, 30), "#C2BBAB");
+    txt(nm(t.code), 60, 306, F(400, 96, 1), "#F6F1E4", "left", W - 120);
+    txt(`${t.code} · ${md(I.buyDate)} 매수 → ${I.done ? md(I.endDate) + " 매도" : "보유 중"}`, 60, 366, F(700, 34), "#C2BBAB", "left", W - 120);
+    const lab = (I.done ? labOf(r)[0] : `보유 중 · ${md(I.endDate)} 평가`) + (r.prov ? ` · 잠정 ${r.prov}` : "");
+    g.font = F(900, 32); const pw = g.measureText(lab).width + 52;
+    rr(60, 404, pw, 60, 30); g.fillStyle = I.done ? col : "#F2C14E"; g.fill();
+    txt(lab, 60 + pw / 2, 446, F(900, 32), I.done && I.pl !== 0 ? "#FFFFFF" : "#0B0B0C", "center");
+    txt(pct(I.rate), 52, 650, F(400, 190, 1), col, "left", W - 110);
+    txt(sgn(I.pl), 60, 748, F(900, 64), col, "left", W - 320);
+    txt(I.done ? "실현손익" : "평가손익", W - 60, 744, F(700, 32), "#C2BBAB", "right");
+    rr(60, 800, W - 120, 300, 28); g.fillStyle = "#151517"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#2E2B25"; g.stroke();
+    [["평균 매수가", won(r.avg)], [I.done ? "평균 매도가" : "지금가", won(I.done ? I.avgSell : r.last)], ["수량", I.done ? `${r.qty}주` : `${r.qty}주 중 ${r.remain}주 보유`], ["투자금", won(r.cost)]].forEach(([k, v], i) => {
+      const yy = 868 + i * 70;
+      if (i) { g.fillStyle = "#2E2B25"; g.fillRect(96, yy - 46, W - 192, 2); }
+      txt(k, 100, yy, F(700, 34), "#C2BBAB"); txt(v, W - 100, yy, F(900, 38), "#F6F1E4", "right");
+    });
+    if (t.memo) txt(`“${t.memo}”`, 60, 1168, F(500, 32), "#F6F1E4", "left", W - 120);
+    g.fillStyle = "#2E2B25"; g.fillRect(60, 1204, W - 120, 3);
+    txt(nick || "닉네임을 넣어주세요", 60, 1266, F(900, 40), nick ? "#F6F1E4" : "#6B665C", "left", 470);
+    txt(`확인 코드 ${vcode}`, W - 60, 1263, F(900, 34), "#F2C14E", "right", 500);
+    txt("junheeya.github.io/dongil/train.html", 60, 1318, F(500, 26), "#6B665C");
+    txt("돈길과 투자 여행", W - 60, 1318, F(700, 26), "#6B665C", "right");
+    return cv.toDataURL("image/png");
+  }
+  function openCard(id) {
+    const r = results().find((x) => x.t.id === id); if (!r || !r.fills || !r.fills.length) return;
+    const m = $("cardModal"); let seq = 0;
+    const draw = async () => {
+      const my = ++seq, nick = (S.nick || "").trim(), v = packTrade(r.t, nick), vcode = vcodeOf(r.t, v), src = await drawCard(r, nick, vcode);
+      if (my !== seq) return;
+      $("cardImg").src = src; $("cardDl").href = src; $("cardDl").download = `dongil-${vcode}.png`; $("cardLink").value = linkOf(v); m.dataset.vcode = vcode;
+    };
+    $("cardNick").value = S.nick || "";
+    $("cardNick").oninput = () => { S.nick = $("cardNick").value.slice(0, 16); save(); clearTimeout(m._t); m._t = setTimeout(draw, 250); };
+    $("cardShare").hidden = !navigator.share;
+    $("cardShare").onclick = async () => {
+      try {
+        const blob = await (await fetch($("cardImg").src)).blob(), f = new File([blob], `dongil-${m.dataset.vcode}.png`, {type: "image/png"});
+        if (navigator.canShare && navigator.canShare({files: [f]})) await navigator.share({files: [f], title: "돈길 가상매매 결과"});
+        else await navigator.share({title: "돈길 가상매매 결과", url: $("cardLink").value});
+      } catch (e) {}
+    };
+    $("cardCopy").onclick = async () => {
+      let ok = false; try { await navigator.clipboard.writeText($("cardLink").value); ok = true; } catch (e) {}
+      if (!ok) { $("cardLink").select(); try { ok = document.execCommand("copy"); } catch (e) {} }
+      $("cardCopy").textContent = ok ? "복사했어요 ✓" : "아래 링크를 길게 눌러 복사하세요"; setTimeout(() => { $("cardCopy").textContent = "확인 링크 복사"; }, 2000);
+    };
+    $("cardImg").removeAttribute("src"); m.hidden = false; draw();
+  }
+  $("cardClose").addEventListener("click", () => { $("cardModal").hidden = true; });
+  $("cardModal").addEventListener("click", (e) => { if (e.target === $("cardModal")) $("cardModal").hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("cardModal").hidden = true; });
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-card]"); if (b) openCard(b.dataset.card); });
+  // 확인 링크로 들어왔을 때: 링크 속 주문을 공개 시세로 다시 채점해서 보여줌
+  function renderVerify(v) {
+    const box = $("verify"); box.hidden = false;
+    const fail = (why) => { box.innerHTML = `<div class="card" style="border-color:var(--gold)"><h2>결과 카드 확인</h2><p class="down" style="font-weight:700">${why}</p></div>`; };
+    let t, nick;
+    try { ({t, nick} = unpackTrade(v)); } catch (e) { return fail("링크가 잘렸거나 잘못됐어요. 확인 링크를 끝까지 복사했는지 봐주세요."); }
+    if (!D.stocks[t.code]) return fail(`이 시장(${US ? "미장" : "국장"}) 훈련장에 없는 종목이에요. ${US ? "국장" : "미장"} 링크인지 확인해 주세요.`);
+    const r = evalOne(t), vcode = vcodeOf(t, v), pk = pickOf(t.date, t.code), warn = [];
+    const atD = t.at ? t.at.slice(0, 10) : "", atT = t.at ? t.at.slice(11, 16) : "";
+    if (!pk) warn.push(`${md(t.date)} 돈길 종목 목록에 없는 종목이에요.`);
+    if (!t.at) warn.push("주문 시각이 없는 기록이에요.");
+    else if (atD !== t.date) warn.push(`주문 날짜(${md(atD)})가 종목 날짜(${md(t.date)})와 달라요.`);
+    else if (pk && pk.addedAt && atT < pk.addedAt) warn.push(`종목이 ${kt(t.date, pk.addedAt)}에 올라왔는데 주문 시각(${kt(t.date, atT)})이 그보다 빨라요.`);
+    if (t.buys.length > 6 || t.sells.length > 6) warn.push("매수·매도 칸이 규칙(최대 6칸)보다 많아요.");
+    const tz = US ? " (한국시각)" : "";
+    const fl = (r.fills || []).map((f) => `<li>매수 ${md(f.d)} ${f.t && f.t !== "00:00" ? kt(f.d, f.t) + " 봉 " : ""}${won(f.price)} × ${f.qty}주</li>`).join("");
+    const ex = (r.exits || []).map((e) => `<li>매도 ${md(e.d)} ${e.t && e.t !== "00:00" ? kt(e.d, e.t) + " 봉 " : ""}${won(e.price)} × ${e.qty}주 · ${esc(e.why)}</li>`).join("");
+    const hasCard = r.fills && r.fills.length;
+    box.innerHTML = `<div class="card" style="border-color:var(--gold)">
+      <h2>결과 카드 확인</h2>
+      <p class="note">이 링크에 담긴 주문을 지금 공개 시세(토스 정규장 30분봉)로 다시 채점한 결과예요. 카톡에 올라온 카드와 <b>확인 코드 · 닉네임 · 수익률</b>이 똑같으면 진짜예요.</p>
+      <div class="vgrid" style="margin-top:6px">
+        <div>${hasCard ? `<img id="vImg" alt="다시 채점한 결과 카드">` : `<div class="lock" style="margin-top:12px">${r.state === "miss" ? "미체결로 끝난 주문이에요." : "아직 체결 전인 주문이에요."}</div>`}</div>
+        <div>
+          <div class="note" style="margin-top:12px">확인 코드</div><div class="vcode">${esc(vcode)}</div>
+          <div class="note" style="margin-top:8px">닉네임</div><div style="font-weight:900;font-size:20px">${esc(nick) || "(없음)"}</div>
+          <div class="note" style="margin-top:8px">종목 · 주문 시각${tz}</div><div style="font-weight:900">${esc(nm(t.code))} · ${md(t.date)} ${t.at ? kt(t.date, atT) : "–"}</div>
+          <div class="note" style="margin-top:8px">계획</div><div style="font-size:14px">${planText(t)}</div>
+          ${fl || ex ? `<ul class="vlist">${fl}${ex}</ul>` : ""}
+          ${r.prov ? `<div class="warn">아직 잠정 결과예요 (${esc(r.prov)} 기준). 채점이 확정되면 숫자가 바뀔 수 있어요.</div>` : ""}
+          ${warn.length ? `<div class="warn">⚠ ${warn.join("<br>⚠ ")}</div>` : `<div class="okv">✓ 주문 시각·종목·칸 수 모두 규칙대로예요.</div>`}
+        </div>
+      </div>
+      <div class="mini" style="margin-top:12px"><a class="btn sm" href="train.html${US ? "?m=us" : ""}">내 훈련장으로 가기</a></div>
+    </div>`;
+    if (hasCard) drawCard(r, nick, vcode).then((src) => { const im = $("vImg"); if (im) im.src = src; });
   }
 
   function render() {
@@ -801,6 +950,8 @@ const Engine = (() => {
       "장 중에 이미 지나간 가격을 보고 주문하면 연습이 안 돼요. 계획은 가격이 오기 전에 세우는 게 원칙!",
       "수수료·세금·환율은 빼고 계산해요."].map((x) => `<li>${x}</li>`).join("");
   }
+  const VQ = new URLSearchParams(location.search).get("v");
+  if (VQ) renderVerify(VQ);
   $("resetBtn").addEventListener("click", () => { if (S.trades.length && !$("resetBtn").dataset.sure) { $("resetBtn").dataset.sure = 1; $("resetBtn").textContent = "정말 지울까요? 한 번 더 누르면 지워져요"; return; } S = {trades: []}; save(); $("resetBtn").textContent = "기록 전부 지우고 처음부터"; delete $("resetBtn").dataset.sure; render(); });
   render();
 }
