@@ -936,16 +936,16 @@ const Engine = (() => {
     // 보유 종목 표
     const top = 606, rowH = 72, th = 64 + Math.max(rows.length, 1) * rowH + (more > 0 ? 50 : 0);
     rr(60, top, W - 120, th, 28); g.fillStyle = "#151517"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#2E2B25"; g.stroke();
-    txt(`보유 종목 ${I.holds.length}개`, 96, top + 46, F(900, 28), "#F2C14E");
-    txt("평단 → 지금가", 730, top + 46, F(700, 22), "#6B665C", "right"); txt("평가손익 · 수익률", W - 96, top + 46, F(700, 22), "#6B665C", "right");
+    txt(`보유 종목 (수량)`, 96, top + 46, F(700, 22), "#6B665C"); txt("평단", 600, top + 46, F(700, 22), "#6B665C", "right"); txt("현재가", 790, top + 46, F(700, 22), "#6B665C", "right"); txt("평가손익 (수익률)", W - 96, top + 46, F(700, 22), "#6B665C", "right");
     if (!rows.length) txt("지금 들고 있는 종목이 없어요 (전부 현금)", 96, top + 112, F(700, 30), "#C2BBAB");
     rows.forEach((h, i) => {
       const yy = top + 64 + i * rowH; g.fillStyle = "#2E2B25"; g.fillRect(96, yy, W - 192, 2);
-      txt(nm(h.code), 96, yy + 42, F(900, 32), "#F6F1E4", "left", 260);
-      txt(`${num(h.qty)}주`, 96, yy + 66, F(500, 20), "#6B665C");
-      txt(`${won(h.avg)} → ${won(h.last)}`, 730, yy + 46, F(700, 24), "#C2BBAB", "right", 360);
-      txt(pct(h.rate), W - 96, yy + 40, F(900, 32), C(h.pl), "right");
-      txt(sgn(h.pl), W - 96, yy + 66, F(700, 22), C(h.pl), "right");
+      const nw = txt(nm(h.code), 96, yy + 46, F(900, 30), "#F6F1E4", "left", 250);
+      txt(`(${num(h.qty)}주)`, 96 + nw + 6, yy + 46, F(700, 22), "#C2BBAB");
+      txt(won(Math.round(h.avg)), 600, yy + 46, F(700, 24), "#C2BBAB", "right", 180);
+      txt(won(h.last), 790, yy + 46, F(900, 24), "#F6F1E4", "right", 180);
+      txt(sgn(h.pl), W - 96, yy + 36, F(900, 26), C(h.pl), "right", 180);
+      txt(`(${pct(h.rate)})`, W - 96, yy + 64, F(700, 21), C(h.pl), "right");
     });
     if (more > 0) txt(`외 ${more}종목 · ${sgn(I.holds.slice(MAX).reduce((t, h) => t + h.pl, 0))}`, 96, top + 64 + rows.length * rowH + 36, F(700, 24), "#C2BBAB");
     g.fillStyle = "#2E2B25"; g.fillRect(60, 1204, W - 120, 3);
