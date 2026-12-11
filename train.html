@@ -193,7 +193,7 @@ footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:
     <img id="cardImg" alt="가상매매 결과 카드">
     <div class="mini" style="margin-top:10px"><a class="btn sm" id="cardDl" href="#" download>이미지 저장</a><button class="btn sm" id="cardShare" type="button">공유하기</button><button class="btn sm" id="cardCopy" type="button">확인 링크 복사</button></div>
     <input id="cardLink" readonly style="margin-top:8px;font-size:12px;min-height:36px" aria-label="확인 링크">
-    <p class="note">카톡방에는 이 이미지를 올려요(폰에서는 이미지를 꾹 눌러 저장해도 돼요). 상품 받을 때는 <b>확인 링크</b>도 같이 보내주세요. 링크를 열면 공개 시세로 다시 채점해서 카드 숫자가 진짜인지 보여줘요. 닉네임을 바꾸면 확인 코드도 바뀌어요.</p>
+    <p class="note" id="cardNote">카톡방에는 이 이미지를 올려요(폰에서는 이미지를 꾹 눌러 저장해도 돼요). 상품 받을 때는 <b>확인 링크</b>도 같이 보내주세요. 링크를 열면 공개 시세로 다시 채점해서 카드 숫자가 진짜인지 보여줘요. 닉네임을 바꾸면 확인 코드도 바뀌어요.</p>
   </div>
 </div>
 <footer><div class="wrap">돈길 가상매매 훈련장은 실제 돈이 오가지 않는 연습용 모의 기록이에요. 종목과 가격 사다리는 공부용 예시이며 매수·매도 권유가 아닙니다. 기록은 이 기기 브라우저에만 저장돼요. · <a href="https://www.youtube.com/channel/UCgSXOEln2LilXzVY-DXE3bA?sub_confirmation=1" target="_blank" rel="noopener">돈길 유튜브 구독</a></div></footer>
@@ -392,7 +392,7 @@ const Engine = (() => {
       box(`이번 주 (${md(monday(ref))}~)`, grp((d) => monday(d) === monday(ref)), "이번 주 기록 없음") +
       box(`이번 달 (${+ref.slice(5, 7)}월)`, grp((d) => d.slice(0, 7) === ref.slice(0, 7)), "이번 달 기록 없음") +
       (() => { const g = grp(() => true); return `<div class="stat"><span>누적</span><b class="${cls(g.pl)}">${g.n ? sgn(g.pl) : "–"}</b><small>${g.n ? `${g.n}번 · 승률 ${g.rate.toFixed(0)}%<br>평균 익절 <b class="up" style="display:inline;font:inherit;font-weight:900">${g.aw != null ? pct(g.aw) : "–"}</b> · 평균 손절 <b class="down" style="display:inline;font:inherit;font-weight:900">${g.al != null ? pct(g.al) : "–"}</b>` : "첫 매매를 기다려요"}</small></div>`; })() +
-      `<div class="stat acct"><span>가상 계좌 (시작 ${US ? "$" + SEED.toLocaleString("en-US") : num(SEED / 10000) + "만 원"})</span><b class="${cls(ret)}">${pct(ret)}</b><small>총 ${won(a.total)} · 쓸 수 있는 현금 ${won(a.cash)}${a.pend ? ` · 주문 대기 ${won(a.pend)}` : ""}</small></div>`;
+      `<div class="stat acct"><span>가상 계좌 (시작 ${US ? "$" + SEED.toLocaleString("en-US") : num(SEED / 10000) + "만 원"})</span><b class="${cls(ret)}">${pct(ret)}</b><small>총 ${won(a.total)} · 쓸 수 있는 현금 ${won(a.cash)}${a.pend ? ` · 주문 대기 ${won(a.pend)}` : ""}</small>${rs.some((r) => r.fills && r.fills.length) ? `<button class="btn sm" type="button" data-acard="1" style="margin-top:8px;white-space:nowrap">📸 계좌 카드</button>` : ""}</div>`;
     return a;
   }
 
@@ -881,8 +881,99 @@ const Engine = (() => {
       if (!ok) { $("cardLink").select(); try { ok = document.execCommand("copy"); } catch (e) {} }
       $("cardCopy").textContent = ok ? "복사했어요 ✓" : "아래 링크를 길게 눌러 복사하세요"; setTimeout(() => { $("cardCopy").textContent = "확인 링크 복사"; }, 2000);
     };
+    m.querySelector("h3").textContent = "결과 카드"; $("cardCopy").hidden = false; $("cardLink").hidden = false; $("cardNote").hidden = false;
     $("cardImg").removeAttribute("src"); m.hidden = false; draw();
   }
+  // ----- 계좌 카드: 보유 종목 전부 + 실현·평가손익을 한 장에 -----
+  function acctInfo(rs) {
+    const a = account(rs), byCode = {};
+    let realized = 0, prov = "";
+    rs.forEach((r) => {
+      if (r.prov && r.prov > prov) prov = r.prov;
+      if (isDone(r)) { realized += r.pl; return; }
+      if (r.state !== "hold") return;
+      realized += r.realized || 0;
+      const h = byCode[r.t.code] || (byCode[r.t.code] = {code: r.t.code, qty: 0, cost: 0, val: 0, last: r.last});
+      h.qty += r.remain; h.cost += r.avg * r.remain; h.val += r.last * r.remain; h.last = r.last;
+    });
+    const holds = Object.values(byCode).filter((h) => h.qty > 0).map((h) => ({...h, avg: h.cost / h.qty, pl: h.val - h.cost, rate: (h.val / h.cost - 1) * 100})).sort((x, y) => y.val - x.val);
+    const unreal = holds.reduce((t, h) => t + h.pl, 0);
+    return {a, holds, realized, unreal, prov, ret: (a.total / SEED - 1) * 100};
+  }
+  async function drawAcctCard(rs, nick) {
+    try { await Promise.all(['400 90px "Black Han Sans"', '900 40px "Noto Sans KR"', '700 40px "Noto Sans KR"', '500 30px "Noto Sans KR"'].map((f) => document.fonts.load(f, "돈길가상매매0123"))); } catch (e) {}
+    const I = acctInfo(rs), MAX = I.holds.length > 7 ? 6 : 7, rows = I.holds.slice(0, MAX), more = I.holds.length - rows.length;
+    const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    const C = (n) => n > 0 ? "#FF4D5E" : n < 0 ? "#5C9DFF" : "#C2BBAB";
+    const F = (w, px, h) => `${w} ${px}px ${h ? '"Black Han Sans"' : '"Noto Sans KR"'}, sans-serif`;
+    const txt = (str, x, yy, font, color, align = "left", maxW) => {
+      g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = "alphabetic";
+      let v = String(str); if (maxW) while (g.measureText(v).width > maxW && v.length > 1) v = v.replace(/…$/, "").slice(0, -1) + "…";
+      g.fillText(v, x, yy); return g.measureText(v).width;
+    };
+    const rr = (x, yy, w, h, rad) => { g.beginPath(); g.moveTo(x + rad, yy); g.arcTo(x + w, yy, x + w, yy + h, rad); g.arcTo(x + w, yy + h, x, yy + h, rad); g.arcTo(x, yy + h, x, yy, rad); g.arcTo(x, yy, x + w, yy, rad); g.closePath(); };
+    g.fillStyle = "#0B0B0C"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#F2C14E"; g.fillRect(0, 0, W, 124);
+    txt("돈길 가상매매 훈련장", 60, 84, F(400, 54, 1), "#0B0B0C");
+    txt(US ? "미장 · 달러 계좌" : "국장 · 원화 계좌", W - 60, 80, F(900, 32), "#0B0B0C", "right");
+    txt("모의 연습 기록 · 실제 매매가 아니에요", 60, 182, F(700, 28), "#C2BBAB");
+    txt("내 가상 계좌", 60, 262, F(400, 72, 1), "#F6F1E4");
+    const lab = `${D.updated || ""} 기준` + (I.prov ? ` · 잠정` : "");
+    g.font = F(900, 28); const pw = g.measureText(lab).width + 44;
+    rr(W - 60 - pw, 212, pw, 54, 27); g.fillStyle = "#F2C14E"; g.fill();
+    txt(lab, W - 60 - pw / 2, 249, F(900, 28), "#0B0B0C", "center");
+    txt(pct(I.ret), 52, 420, F(400, 150, 1), C(I.ret), "left", 640);
+    txt(`총 ${won(I.a.total)}`, W - 60, 350, F(900, 40), "#F6F1E4", "right", 400);
+    txt(`시작 ${US ? "$" + SEED.toLocaleString("en-US") : num(SEED / 10000) + "만 원"} · ${sgn(I.a.total - SEED)}`, W - 60, 404, F(700, 28), "#C2BBAB", "right", 400);
+    // 요약 3칸
+    const box = [["실현손익", sgn(I.realized), C(I.realized)], ["평가손익", sgn(I.unreal), C(I.unreal)], [I.a.pend ? "현금 (+대기)" : "현금", won(I.a.cash + I.a.pend), "#F6F1E4"]];
+    const bw = (W - 120 - 24) / 3;
+    box.forEach(([k, v, c], i) => {
+      const x = 60 + i * (bw + 12); rr(x, 456, bw, 118, 22); g.fillStyle = "#151517"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#2E2B25"; g.stroke();
+      txt(k, x + 24, 500, F(700, 26), "#C2BBAB"); txt(v, x + 24, 552, F(900, 34), c, "left", bw - 40);
+    });
+    // 보유 종목 표
+    const top = 606, rowH = 72, th = 64 + Math.max(rows.length, 1) * rowH + (more > 0 ? 50 : 0);
+    rr(60, top, W - 120, th, 28); g.fillStyle = "#151517"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#2E2B25"; g.stroke();
+    txt(`보유 종목 ${I.holds.length}개`, 96, top + 46, F(900, 28), "#F2C14E");
+    txt("평단 → 지금가", 730, top + 46, F(700, 22), "#6B665C", "right"); txt("평가손익 · 수익률", W - 96, top + 46, F(700, 22), "#6B665C", "right");
+    if (!rows.length) txt("지금 들고 있는 종목이 없어요 (전부 현금)", 96, top + 112, F(700, 30), "#C2BBAB");
+    rows.forEach((h, i) => {
+      const yy = top + 64 + i * rowH; g.fillStyle = "#2E2B25"; g.fillRect(96, yy, W - 192, 2);
+      txt(nm(h.code), 96, yy + 42, F(900, 32), "#F6F1E4", "left", 260);
+      txt(`${num(h.qty)}주`, 96, yy + 66, F(500, 20), "#6B665C");
+      txt(`${won(h.avg)} → ${won(h.last)}`, 730, yy + 46, F(700, 24), "#C2BBAB", "right", 360);
+      txt(pct(h.rate), W - 96, yy + 40, F(900, 32), C(h.pl), "right");
+      txt(sgn(h.pl), W - 96, yy + 66, F(700, 22), C(h.pl), "right");
+    });
+    if (more > 0) txt(`외 ${more}종목 · ${sgn(I.holds.slice(MAX).reduce((t, h) => t + h.pl, 0))}`, 96, top + 64 + rows.length * rowH + 36, F(700, 24), "#C2BBAB");
+    g.fillStyle = "#2E2B25"; g.fillRect(60, 1204, W - 120, 3);
+    txt(nick || "닉네임을 넣어주세요", 60, 1266, F(900, 40), nick ? "#F6F1E4" : "#6B665C", "left", 600);
+    txt("계좌 전체", W - 60, 1263, F(900, 34), "#F2C14E", "right");
+    txt("junheeya.github.io/dongil/train.html", 60, 1318, F(500, 26), "#6B665C");
+    txt("돈길과 투자 여행", W - 60, 1318, F(700, 26), "#6B665C", "right");
+    return cv.toDataURL("image/png");
+  }
+  function openAcctCard() {
+    const rs = results(), m = $("cardModal"); let seq = 0;
+    const draw = async () => {
+      const my = ++seq, nick = (S.nick || "").trim(), src = await drawAcctCard(rs, nick);
+      if (my !== seq) return;
+      const d = (D.updated || "").slice(0, 10).replace(/-/g, "");
+      $("cardImg").src = src; $("cardDl").href = src; $("cardDl").download = `dongil-account-${d}.png`;
+    };
+    m.querySelector("h3").textContent = "계좌 카드"; $("cardCopy").hidden = true; $("cardLink").hidden = true; $("cardNote").hidden = true;
+    $("cardNick").value = S.nick || "";
+    $("cardNick").oninput = () => { S.nick = $("cardNick").value.slice(0, 16); save(); clearTimeout(m._t); m._t = setTimeout(draw, 250); };
+    $("cardShare").hidden = !navigator.share;
+    $("cardShare").onclick = async () => {
+      try { const blob = await (await fetch($("cardImg").src)).blob(), f = new File([blob], $("cardDl").download, {type: "image/png"});
+        if (navigator.canShare && navigator.canShare({files: [f]})) await navigator.share({files: [f], title: "돈길 가상 계좌"}); } catch (e) {}
+    };
+    $("cardImg").removeAttribute("src"); m.hidden = false; draw();
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-acard]"); if (b) openAcctCard(); });
   $("cardClose").addEventListener("click", () => { $("cardModal").hidden = true; });
   $("cardModal").addEventListener("click", (e) => { if (e.target === $("cardModal")) $("cardModal").hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("cardModal").hidden = true; });
