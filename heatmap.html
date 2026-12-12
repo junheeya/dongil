@@ -50,6 +50,18 @@ h1 em{font-style:normal;color:var(--gold)}
 .row .nm{color:var(--sub);font-size:14px;margin-left:6px}
 .row .v{font-weight:900;white-space:nowrap}
 .note{color:var(--sub);font-size:14px;margin:0 0 40px}
+/* 폰 화면: 요약·섹터를 한 줄씩 가로로 밀게 해서 히트맵이 첫 화면에 바로 보이게 */
+@media(max-width:600px){
+.top{font-size:14px;padding:8px 16px}
+h1{font-size:34px;margin:16px 0 4px}
+.upd{font-size:12px;line-height:1.5;margin:0 0 10px}
+.sum,.secs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:0 16px}
+.sum::-webkit-scrollbar,.secs::-webkit-scrollbar{display:none}
+.sum{gap:6px}.pill{flex:0 0 auto;font-size:13px;padding:3px 10px;white-space:nowrap}
+.secs{gap:6px}.sec{flex:0 0 auto;font-size:13px;min-height:32px;padding:4px 10px;white-space:nowrap}
+.lists{gap:12px;margin:18px 0 24px}
+.card{padding:14px 16px}
+}
 </style>
 </head>
 <body>

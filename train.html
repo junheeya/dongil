@@ -136,6 +136,27 @@ summary{cursor:pointer;font-weight:900}
 .warn{margin-top:10px;padding:10px 12px;border:1.5px dashed var(--up);border-radius:12px;color:var(--up);font-weight:700;font-size:14px}
 .okv{margin-top:10px;padding:10px 12px;border:1.5px solid var(--ok);border-radius:12px;color:var(--ok);font-weight:700;font-size:14px}
 footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:26px 0 40px;margin-top:40px}
+/* 폰 화면: 위쪽 소개·성적을 줄이고, 종목 탭은 가로로 밀어 고르고 스크롤해도 위에 붙어 있게 */
+@media(max-width:600px){
+h1{font-size:34px;margin:18px 0 4px}
+.top{font-size:14px;padding:8px 16px}
+.upd,.note{font-size:13px}
+.memo{font-size:13px;padding:8px 10px}
+section{margin-top:24px}
+.stats{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;margin:12px -16px 0;padding:0 16px 4px;scrollbar-width:none}
+.stats::-webkit-scrollbar,#tabs::-webkit-scrollbar{display:none}
+.stats .stat{flex:0 0 42%;scroll-snap-align:start;padding:9px 12px;border-radius:12px}
+.stats .stat.acct{order:-1;flex-basis:62%}
+.stat span,.stat small{font-size:12px}
+.stat b{font-size:22px;margin:2px 0 0}
+#tabs{position:sticky;top:0;z-index:20;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:10px -16px 0;padding:8px 16px;background:rgba(11,11,12,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+#tabs .tab{flex:0 0 auto;min-height:40px;padding:0 12px;white-space:nowrap;font-size:15px}
+#tabs .tab small{font-size:11px}
+.card{padding:14px;border-radius:16px}
+.chips{gap:4px}
+.chip{font-size:12px;padding:1px 8px}
+button.chip{min-height:28px}
+}
 </style>
 </head>
 <body>
@@ -377,7 +398,8 @@ const Engine = (() => {
 
   function stats(rs) {
     const done = rs.filter((r) => isDone(r) && !r.prov);   // 잠정 결과는 저녁 확정 뒤에 성적에 넣음
-    const ref = dataDate() || kstNow().slice(0, 10);
+    const today = kstNow().slice(0, 10), lastDay = (D.days.map((x) => x.date).filter((d) => d <= today).pop()) || "";
+    const ref = [dataDate(), lastDay].sort().pop() || today;   // 저녁 확정이 밀려도 오늘 칸이 옛 날짜로 안 보이게
     const grp = (f) => {
       const xs = done.filter((r) => f(r.exitDate));
       const pl = xs.reduce((s, r) => s + r.pl, 0);
@@ -788,7 +810,8 @@ const Engine = (() => {
   // ----- 매매일지 표 -----
   let filter = "all";
   function renderJournal(rs) {
-    const ref = dataDate() || kstNow().slice(0, 10);
+    const today = kstNow().slice(0, 10), lastDay = (D.days.map((x) => x.date).filter((d) => d <= today).pop()) || "";
+    const ref = [dataDate(), lastDay].sort().pop() || today;   // 저녁 확정이 밀려도 오늘 칸이 옛 날짜로 안 보이게
     const F = {all: ["전체", () => true], week: ["이번 주", (t) => monday(t.date) === monday(ref)], month: ["이번 달", (t) => t.date.slice(0, 7) === ref.slice(0, 7)]};
     $("filters").innerHTML = Object.entries(F).map(([k, [l]]) => `<button class="tab" aria-selected="${k === filter}" data-f="${k}">${l}</button>`).join("");
     document.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { filter = b.dataset.f; render(); }));
