@@ -50,6 +50,11 @@ h1 em{font-style:normal;color:var(--gold)}
 .row .nm{color:var(--sub);font-size:14px;margin-left:6px}
 .row .v{font-weight:900;white-space:nowrap}
 .note{color:var(--sub);font-size:14px;margin:0 0 40px}
+.movers{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 12px;font-size:14px;font-weight:900;white-space:nowrap}
+.movers::-webkit-scrollbar{display:none}
+.mv{flex:0 0 auto;display:inline-flex;gap:5px;align-items:center;background:var(--panel);border:1.5px solid var(--line);border-radius:999px;padding:3px 10px}
+.mv i{font-style:normal;font-weight:700;color:var(--sub);font-size:12px}
+.mvh{flex:0 0 auto;align-self:center;padding:0 2px 0 4px}
 /* 폰 화면: 요약·섹터를 한 줄씩 가로로 밀게 해서 히트맵이 첫 화면에 바로 보이게 */
 @media(max-width:600px){
 .top{font-size:14px;padding:8px 16px}
@@ -59,7 +64,8 @@ h1{font-size:34px;margin:16px 0 4px}
 .sum::-webkit-scrollbar,.secs::-webkit-scrollbar{display:none}
 .sum{gap:6px}.pill{flex:0 0 auto;font-size:13px;padding:3px 10px;white-space:nowrap}
 .secs{gap:6px}.sec{flex:0 0 auto;font-size:13px;min-height:32px;padding:4px 10px;white-space:nowrap}
-.lists{gap:12px;margin:18px 0 24px}
+.lists{display:none}
+.movers{margin:0 -16px 10px;padding:0 16px;font-size:13px}
 .card{padding:14px 16px}
 }
 </style>
@@ -71,6 +77,7 @@ h1{font-size:34px;margin:16px 0 4px}
   <p class="upd" id="upd">불러오는 중…</p>
   <div class="sum" id="sum"></div>
   <div class="secs" id="secs" aria-label="섹터 강조"></div>
+  <div class="movers" id="movers" aria-label="많이 오른·빠진 종목"></div>
   <div id="map" role="img" aria-label="미국 시가총액 상위 100 종목 등락률 히트맵"></div>
   <div class="scale" id="scale"></div>
   <div class="lists">
@@ -191,6 +198,9 @@ const sorted=[...items].sort((a,b)=>b.c-a.c);
 const rowH=i=>'<div class="row"><span><b>'+i.t+'</b><span class="nm">'+i.n+'</span></span><span class="v" style="color:'+(i.c>=0?'var(--up)':'var(--dn)')+'">'+fmtPct(i.c)+'</span></div>';
 document.getElementById('ups').innerHTML=sorted.slice(0,5).map(rowH).join('');
 document.getElementById('dns').innerHTML=sorted.slice(-5).reverse().map(rowH).join('');
+// 많이 오른·빠진 종목을 히트맵 바로 위 한 줄로 (폰에서는 아래 큰 목록 대신 이 줄만)
+const mvC=i=>'<span class="mv">'+i.t+'<span style="color:'+(i.c>=0?'var(--up)':'var(--dn)')+'">'+fmtPct(i.c)+'</span></span>';
+document.getElementById('movers').innerHTML='<span class="mvh" style="color:var(--up)">▲ 오른</span>'+sorted.slice(0,5).map(mvC).join('')+'<span class="mvh" style="color:var(--dn)">▼ 빠진</span>'+sorted.slice(-5).reverse().map(mvC).join('');
 
 let rt; addEventListener('resize',()=>{clearTimeout(rt); rt=setTimeout(draw,120);});
 draw();
