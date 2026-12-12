@@ -58,14 +58,15 @@ h1 em{font-style:normal;color:var(--gold)}
 /* 폰 화면: 요약·섹터를 한 줄씩 가로로 밀게 해서 히트맵이 첫 화면에 바로 보이게 */
 @media(max-width:600px){
 .top{font-size:14px;padding:8px 16px}
-h1{font-size:34px;margin:16px 0 4px}
-.upd{font-size:12px;line-height:1.5;margin:0 0 10px}
-.sum,.secs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding:0 16px}
+h1{font-size:26px;margin:10px 0 2px}
+.upd{font-size:11px;line-height:1.45;margin:0 0 8px}
+.sum,.secs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 6px;padding:0 16px}
 .sum::-webkit-scrollbar,.secs::-webkit-scrollbar{display:none}
-.sum{gap:6px}.pill{flex:0 0 auto;font-size:13px;padding:3px 10px;white-space:nowrap}
-.secs{gap:6px}.sec{flex:0 0 auto;font-size:13px;min-height:32px;padding:4px 10px;white-space:nowrap}
+.sum{gap:6px}.pill{flex:0 0 auto;font-size:12px;padding:1px 9px;border-width:1.5px;white-space:nowrap}
+.secs{gap:6px}.sec{flex:0 0 auto;font-size:12px;min-height:28px;padding:2px 9px;border-radius:8px;white-space:nowrap}
 .lists{display:none}
-.movers{margin:0 -16px 10px;padding:0 16px;font-size:13px}
+.movers{margin:0 -16px 8px;padding:0 16px;font-size:12px}.mv{padding:1px 9px}
+.scale{margin-top:4px;font-size:11px}.scale span{padding:2px 0}
 .card{padding:14px 16px}
 }
 </style>
@@ -135,9 +136,12 @@ function squarify(nodes, x, y, w, h){
 }
 
 let active = null;
+const VH0 = innerHeight;   // 주소창이 접혔다 펴질 때마다 높이가 출렁이지 않게 처음 높이로 고정
 function draw(){
   const W = map.clientWidth;
-  const H = W<600 ? Math.round(W*1.7) : W<1000 ? Math.round(W*0.8) : Math.round(W*0.56);
+  // 폰: 첫 화면 남은 높이에 히트맵 전체가 들어가게 (너무 납작해지지 않게 폭의 1.05배 이상)
+  const fit = VH0 - (map.getBoundingClientRect().top + scrollY) - 34;
+  const H = W<600 ? Math.round(Math.min(W*1.7, Math.max(W*1.05, fit))) : W<1000 ? Math.round(W*0.8) : Math.round(W*0.56);
   map.style.height = H+'px'; map.innerHTML='';
   map.classList.toggle('dim', !!active);
   squarify(secs,0,0,W,H).forEach(sb=>{
