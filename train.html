@@ -44,6 +44,7 @@ a.tab{display:inline-flex;align-items:center;text-decoration:none}
 @media(max-width:900px){.pick{grid-template-columns:minmax(0,1fr)}}
 .phead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .phead .px{font-weight:900;font-size:20px}
+.myavg{margin:8px 0 0;padding:8px 12px;border-radius:10px;background:rgba(246,241,228,.08);font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chip{font-size:13px;font-weight:900;padding:3px 10px;border-radius:999px;border:1px solid}
 .chip.s{color:var(--down);border-color:var(--down)}
@@ -511,12 +512,20 @@ const Engine = (() => {
       <input class="lp" inputmode="${US ? "decimal" : "numeric"}" placeholder="${kind === "b" ? "매수가" : "매도가"}" value="${a}" aria-label="${i}차 ${kind === "b" ? "매수가" : "매도가"}">
       <input class="lq" inputmode="numeric" placeholder="${kind === "b" ? "수량(주)" : "개수(주)"}" value="${b}" aria-label="${i}차 ${kind === "b" ? "수량" : "개수"}">
       <button type="button" class="x" aria-label="${i}차 칸 지우기">×</button></div>`;
+  // 종목별 지금 들고 있는 수량·평단 (여러 날 나눠 산 것까지 합침)
+  const holdOf = (rs, code) => {
+    const hs = rs.filter((r) => r.t.code === code && r.state === "hold" && r.remain > 0);
+    const q = hs.reduce((s, r) => s + r.remain, 0);
+    if (!q) return null;
+    const cost = hs.reduce((s, r) => s + r.avg * r.remain, 0), last = hs[hs.length - 1].last;
+    return {q, avg: cost / q, last, rate: (last / (cost / q) - 1) * 100};
+  };
   function renderPick(rs) {
     if (!day) { $("pick").innerHTML = `<div class="lock" style="margin-top:14px">${US ? "첫 미장 종목은 저녁에 올라와요." : "첫 돈길 종목은 아침에 올라와요."} 조금만 기다려주세요!</div>`; return; }
     const open = canOrder(day);
     $("dayTitle").textContent = `${md(day.date)} 돈길 ${US ? "미장 " : ""}종목`;
     $("dayNote").textContent = day.note || "";
-    $("tabs").innerHTML = day.picks.map((p) => `<button class="tab" role="tab" aria-selected="${p.code === cur}" data-code="${p.code}">${esc(nm(p.code))}${p.addedAt ? ` <small style="font-weight:700">${esc(kt(day.date, p.addedAt))} 추가</small>` : ""}</button>`).join("");
+    $("tabs").innerHTML = day.picks.map((p) => `<button class="tab" role="tab" aria-selected="${p.code === cur}" data-code="${p.code}">${esc(nm(p.code))}${p.addedAt ? ` <small style="font-weight:700">${esc(kt(day.date, p.addedAt))} 추가</small>` : ""}${(() => { const h = holdOf(rs, p.code); return h ? ` <small class="${cls(h.rate)}" style="font-weight:700">평단 ${num(h.avg)}</small>` : ""; })()}</button>`).join("");
     const p = day.picks.find((x) => x.code === cur) || day.picks[0];
     const cs = Engine.candlesOf(D, p.code).filter((c) => c.d < day.date);
     const prev = cs.length ? cs[cs.length - 1].c : (p.prev || null);
@@ -530,6 +539,7 @@ const Engine = (() => {
     $("pick").innerHTML = `<div class="pick">
       <div class="card">
         <div class="phead"><h3>${esc(nm(p.code))} <small class="note">${p.code}</small></h3><span class="px">${prev ? "전일 종가 " + won(prev) : ""}</span></div>
+        ${(() => { const h = holdOf(rs, p.code); return h ? `<p class="myavg">내 평단 <b>${won(h.avg)}</b> · ${num(h.q)}주 보유 · 지금가 ${won(h.last)} <b class="${cls(h.rate)}">${pct(h.rate)}</b></p>` : ""; })()}
         ${p.addedAt ? `<p class="note" style="color:var(--gold)">${esc(kt(day.date, p.addedAt))}에 추가된 종목이에요. 그날 채점은 ${esc(kt(day.date, p.addedAt))} 이후 가격으로만 해요.</p>` : ""}
         <div class="chips lvl">${sd.map((v) => `<button type="button" class="chip s" data-p="${v}" data-k="b">지지 ${num(v)}</button>`).join("")}${res.map((v) => `<button type="button" class="chip r" data-p="${v}" data-k="s">고비 ${num(v)}</button>`).join("")}</div>
         ${open && !todayPlan ? `<p class="hint">👆 지지를 누르면 매수 칸, 고비를 누르면 매도 칸에 가격이 들어가요. 차트 오른쪽 가격표를 눌러도 돼요. 한 번 더 누르면 빠져요.</p>` : ""}
@@ -972,7 +982,7 @@ const Engine = (() => {
       const yy = top + 64 + i * rowH; g.fillStyle = "#2E2B25"; g.fillRect(96, yy, W - 192, 2);
       const nw = txt(nm(h.code), 96, yy + 46, F(900, 30), "#F6F1E4", "left", 250);
       txt(`(${num(h.qty)}주)`, 96 + nw + 6, yy + 46, F(700, 22), "#C2BBAB");
-      txt(won(Math.round(h.avg)), 600, yy + 46, F(700, 24), "#C2BBAB", "right", 180);
+      txt(won(h.avg), 600, yy + 46, F(700, 24), "#C2BBAB", "right", 180);
       txt(won(h.last), 790, yy + 46, F(900, 24), "#F6F1E4", "right", 180);
       txt(sgn(h.pl), W - 96, yy + 36, F(900, 26), C(h.pl), "right", 180);
       txt(`(${pct(h.rate)})`, W - 96, yy + 64, F(700, 21), C(h.pl), "right");
