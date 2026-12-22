@@ -1,9 +1,9 @@
 // ===== 돈길 공포탐욕 — 매일 이 파일만 바꿔서 업로드하세요 =====
 // value: 0~100 (0 극단적 공포 ~ 100 극단적 탐욕)
 window.FEAR_DATA = {
-  updated: "2026-12-22 15:41",
+  updated: "2026-12-22 20:06",
   us: {
-    value: 40,
+    value: 54,
     prev: 40,
     source: "CNN Business Fear & Greed Index",
     link: "https://edition.cnn.com/markets/fear-and-greed",
