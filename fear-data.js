@@ -1,10 +1,10 @@
 // ===== 돈길 공포탐욕 — 매일 이 파일만 바꿔서 업로드하세요 =====
 // value: 0~100 (0 극단적 공포 ~ 100 극단적 탐욕)
 window.FEAR_DATA = {
-  updated: "2026-12-23 06:13",
+  updated: "2026-12-23 15:41",
   us: {
     value: 44,
-    prev: 40,
+    prev: 44,
     source: "CNN Business Fear & Greed Index",
     link: "https://edition.cnn.com/markets/fear-and-greed",
     parts: [
@@ -13,21 +13,21 @@ window.FEAR_DATA = {
     ]
   },
   kr: {
-    value: 51,
-    prev: 55,
-    date: "2026-12-22",
+    value: 52,
+    prev: 51,
+    date: "2026-12-23",
     source: "돈길 국장 심리지수 (자체 공식: 추세·모멘텀·VKOSPI)",
     parts: [
-      ["KOSPI 추세", 52], ["단기 모멘텀", 66], ["변동성 (VKOSPI 41.0)", 35]
+      ["KOSPI 추세", 54], ["단기 모멘텀", 68], ["변동성 (VKOSPI 41.5)", 34]
     ]
   },
   news: [
-    { tag: "국장", text: "미 하원 대중 반도체 규제법안 통과 여파에 코스피 2.21% 내린 5,173선 마감" },
-    { tag: "미장", text: "엔비디아 4.6% 급락 등 반도체 약세에 나스닥 1.08% 하락, 4거래일 연속 상승 멈춤" },
-    { tag: "매크로", text: "미 10년물 국채금리 5.01%로 5%대 유지, 수요일 PCE 발표 대기" }
+    { tag: "국장", text: "기관 순매수에 코스피 0.97% 오른 5,223.44 마감, 코스닥 0.50% 하락" },
+    { tag: "미장", text: "엔비디아 신용등급 강등에 반도체주 약세, 뉴욕 3대 지수 일제히 하락" },
+    { tag: "매크로", text: "중동 해상 공격 확산에 국제유가 3%대 급등, 미국 11월 PCE 발표 주시" }
   ],
   quotes: [
-    { name: "KOSPI",  value: "5,173.41", chg: -2.21 },
-    { name: "KOSDAQ", value: "744.27",   chg: -1.97 }
+    { name: "KOSPI",  value: "5,223.44", chg: 0.97 },
+    { name: "KOSDAQ", value: "740.53",   chg: -0.50 }
   ]
 };
