@@ -2,6 +2,20 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<!-- 새 주소(dontube.co.kr) 자동 이동 시작 · 되돌리려면 이 블록만 지우세요 -->
+<script>
+(function(){
+  var q=new URLSearchParams(location.search),h=location.hash,p="/rank";
+  if(q.has("old"))return; // ?old=1 을 붙이면 예전 화면이 그대로 보여요
+  // 예전 ref 꼬리표 → GA가 읽는 utm 으로 바꿈
+  var T={"kakao":["kakao","chat"],"yt-desc":["youtube","description"],"yt-comment":["youtube","comment"],"yt-live":["youtube","live"],"yt-note":["youtube_note","description"],"insta":["instagram","profile"]};
+  var ref=q.get("ref"); q.delete("ref");
+  if(!q.has("utm_source")){var t=T[ref]||(ref?[ref,"share"]:["old-site","redirect"]);q.set("utm_source",t[0]);q.set("utm_medium",t[1]);}
+  location.replace("https://www.dontube.co.kr"+p+"?"+q.toString()+h);
+})();
+</script>
+<link rel="canonical" href="https://www.dontube.co.kr/rank">
+<!-- 새 주소 자동 이동 끝 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>돈길 세계 시총 순위</title>
 <meta property="og:title" content="돈길 세계 시총 순위">
@@ -123,6 +137,5 @@ const fl = document.getElementById('filters');
 draw();
 })();
 </script>
-<script data-goatcounter="https://dongil.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>

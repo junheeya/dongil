@@ -26,21 +26,7 @@
 <a id="go" href="https://youtu.be/U5-KZLeBRTo">▶ 지금 바로 영상 보기</a>
 <p>유튜브로 이동 중이야… 안 넘어가면 위 버튼을 눌러 줘</p>
 <script>
-  var YT = "https://youtu.be/U5-KZLeBRTo";
-  var moved = false;
-  function go(){ if(moved) return; moved = true; location.replace(YT); }
-  window.goatcounter = { no_onload: true };
-  var s = document.createElement("script");
-  s.async = true;
-  s.src = "https://gc.zgo.at/count.js";
-  s.setAttribute("data-goatcounter", "https://dongil.goatcounter.com/count");
-  s.onload = function(){
-    try { window.goatcounter.count({ path: location.pathname }); } catch(e) {}
-    setTimeout(go, 400);
-  };
-  s.onerror = go;
-  document.head.appendChild(s);
-  setTimeout(go, 1500);
+  setTimeout(function(){ location.replace("https://youtu.be/U5-KZLeBRTo"); }, 300);
 </script>
 </body>
 </html>
